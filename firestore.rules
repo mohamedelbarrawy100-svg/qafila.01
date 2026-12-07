@@ -1,0 +1,401 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Helpers
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidCode(code) {
+      return code is string && code.matches('^[0-9]{6}$');
+    }
+    function isValidStamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+    function isLinkedMemberOf(supervisorUid) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.supervisorUid == supervisorUid;
+    }
+    function isLinkedPilgrimOf(supervisorUid, pilgrimId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.supervisorUid == supervisorUid &&
+             get(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.pilgrimId == pilgrimId;
+    }
+
+    // 3. Entity Validators
+    function isValidCampaign(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.startDate is string && data.startDate.size() == 10 &&
+             data.days is int && (data.days == 30 || data.days == 32) &&
+             data.hotelName is string && data.hotelName.size() <= 80 &&
+             data.supervisorName is string && data.supervisorName.size() <= 80 &&
+             data.supervisorPhone is string && data.supervisorPhone.size() <= 30 &&
+             data.notes is string && data.notes.size() <= 800 &&
+             data.arafahDate is string && (data.arafahDate.size() == 0 || data.arafahDate.size() == 10) &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidGroup(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.umrahDate is string && (data.umrahDate.size() == 0 || data.umrahDate.size() == 10) &&
+             data.umrahTime is string && (data.umrahTime.size() == 0 || data.umrahTime.size() == 5) &&
+             data.meetingPoint is string && data.meetingPoint.size() <= 80 &&
+             data.notes is string && data.notes.size() <= 400 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidPilgrim(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.linkedUserId is string && data.linkedUserId.size() <= 128 &&
+             data.refCode is string && data.refCode.size() >= 1 && data.refCode.size() <= 20 &&
+             isValidCode(data.accessCode) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             data.gender in ['male', 'female'] &&
+             data.age is int && data.age >= 0 && data.age <= 120 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.passportNo is string && data.passportNo.size() <= 30 &&
+             data.visaNo is string && data.visaNo.size() <= 40 &&
+             data.qrPayload is string && data.qrPayload.size() <= 500 &&
+             data.address is string && data.address.size() <= 200 &&
+             data.country is string && data.country.size() <= 40 &&
+             data.hotelName is string && data.hotelName.size() <= 80 &&
+             data.roomNo is string && data.roomNo.size() <= 20 &&
+             data.bedNo is string && data.bedNo.size() <= 20 &&
+             data.egyptContactName is string && data.egyptContactName.size() <= 80 &&
+             data.egyptContactPhone is string && data.egyptContactPhone.size() <= 30 &&
+             data.healthStatus in ['healthy', 'chronic', 'needs_care'] &&
+             data.conditions is string && data.conditions.size() <= 500 &&
+             data.habits is string && data.habits.size() <= 500 &&
+             data.commitments is string && data.commitments.size() <= 500 &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.notes is string && data.notes.size() <= 800 &&
+             data.demo is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidMedication(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.dose is string && data.dose.size() <= 40 &&
+             data.times is list && data.times.size() >= 1 && data.times.size() <= 12 &&
+             data.times[0] is string &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.active is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidDoseLog(data, supervisorUid) {
+      return data.supervisorUserId is string && data.supervisorUserId == supervisorUid &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.linkedUserId is string && data.linkedUserId.size() <= 128 &&
+             data.medicationId is string && isValidId(data.medicationId) &&
+             data.day is string && data.day.size() == 10 &&
+             data.timeLabel is string && data.timeLabel.size() == 5 &&
+             data.confirmedBy in ['supervisor', 'pilgrim'] &&
+             isValidStamp(data.confirmedAt);
+    }
+
+    function isValidMovement(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 20 &&
+             data.day is string && data.day.size() == 10 &&
+             data.timeLabel is string && (data.timeLabel.size() == 0 || data.timeLabel.size() == 5) &&
+             data.place is string && data.place.size() <= 80 &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.notes is string && data.notes.size() <= 400 &&
+             data.source in ['manual', 'template'] &&
+             data.demo is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidInstruction(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 800 &&
+             data.targetType in ['all', 'group', 'pilgrim'] &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.urgent is bool &&
+             data.demo is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidInstructionRead(data, supervisorUid) {
+      return data.supervisorUserId is string && data.supervisorUserId == supervisorUid &&
+             data.instructionId is string && isValidId(data.instructionId) &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.linkedUserId is string && data.linkedUserId.size() <= 128 &&
+             isValidStamp(data.readAt);
+    }
+
+    function isValidPilgrimInbox(data, supervisorUid, pilgrimId) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.pilgrimId is string && data.pilgrimId == pilgrimId &&
+             data.linkedUserId is string && data.linkedUserId.size() <= 128 &&
+             data.groupName is string && data.groupName.size() <= 40 &&
+             data.umrahDate is string && (data.umrahDate.size() == 0 || data.umrahDate.size() == 10) &&
+             data.umrahTime is string && (data.umrahTime.size() == 0 || data.umrahTime.size() == 5) &&
+             data.umrahMeetingPoint is string && data.umrahMeetingPoint.size() <= 80 &&
+             data.meds is list && data.meds.size() <= 40 &&
+             data.movements is list && data.movements.size() <= 80 &&
+             data.instructions is list && data.instructions.size() <= 40 &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidAccessCode(data) {
+      return data.supervisorUid is string && isValidId(data.supervisorUid) &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.linkedUserId is string && data.linkedUserId.size() <= 128 &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidPilgrimLink(data, pilgrimUserUid) {
+      return data.supervisorUid is string && isValidId(data.supervisorUid) &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             isValidCode(data.accessCode) &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    // 4. Campaigns & Subcollections
+    match /campaigns/{supervisorUid} {
+      allow get: if isValidId(supervisorUid) && (isOwner(supervisorUid) || isLinkedMemberOf(supervisorUid));
+      allow list: if isOwner(supervisorUid);
+      allow create: if isValidId(supervisorUid) &&
+                       isOwner(supervisorUid) &&
+                       incoming().keys().hasAll(['userId', 'title', 'startDate', 'days', 'hotelName', 'supervisorName', 'supervisorPhone', 'notes', 'arafahDate', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'startDate', 'days', 'hotelName', 'supervisorName', 'supervisorPhone', 'notes', 'arafahDate', 'createdAt', 'updatedAt']) &&
+                       isValidCampaign(incoming(), supervisorUid);
+      allow update: if isValidId(supervisorUid) &&
+                       isOwner(supervisorUid) &&
+                       isValidCampaign(incoming(), supervisorUid) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'startDate', 'days', 'hotelName', 'supervisorName', 'supervisorPhone', 'notes', 'arafahDate', 'updatedAt']);
+      allow delete: if isValidId(supervisorUid) && isOwner(supervisorUid);
+
+      match /groups/{groupId} {
+        allow get: if isValidId(supervisorUid) && isValidId(groupId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(groupId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         isValidGroup(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(groupId) &&
+                         isOwner(supervisorUid) &&
+                         isValidGroup(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(groupId) && isOwner(supervisorUid);
+      }
+
+      match /pilgrims/{pilgrimId} {
+        allow get: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                      (isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid));
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'linkedUserId', 'refCode', 'accessCode', 'fullName', 'gender', 'age', 'phone', 'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName', 'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus', 'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'linkedUserId', 'refCode', 'accessCode', 'fullName', 'gender', 'age', 'phone', 'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName', 'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus', 'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
+                         isValidPilgrim(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                         isValidPilgrim(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (isOwner(supervisorUid) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'linkedUserId', 'accessCode', 'fullName', 'gender', 'age', 'phone',
+                              'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName',
+                              'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus',
+                              'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'updatedAt'
+                            ])) ||
+                           (isSignedIn() && request.auth.uid != supervisorUid &&
+                            existing().linkedUserId == '' &&
+                            incoming().linkedUserId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'updatedAt']) &&
+                            existsAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)) &&
+                            getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.supervisorUid == supervisorUid &&
+                            getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.pilgrimId == pilgrimId)
+                         );
+        allow delete: if isValidId(supervisorUid) && isValidId(pilgrimId) && isOwner(supervisorUid);
+      }
+
+      match /medications/{medId} {
+        allow get: if isValidId(supervisorUid) && isValidId(medId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(medId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'pilgrimId', 'name', 'dose', 'times', 'notes', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'pilgrimId', 'name', 'dose', 'times', 'notes', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidMedication(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(medId) &&
+                         isOwner(supervisorUid) &&
+                         isValidMedication(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().pilgrimId == existing().pilgrimId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dose', 'times', 'notes', 'active', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(medId) && isOwner(supervisorUid);
+      }
+
+      match /doseLogs/{logId} {
+        allow get: if isValidId(supervisorUid) && isValidId(logId) &&
+                      (isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid));
+        allow list: if isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid);
+        allow create: if isValidId(supervisorUid) && isValidId(logId) &&
+                         incoming().keys().hasAll(['supervisorUserId', 'pilgrimId', 'linkedUserId', 'medicationId', 'day', 'timeLabel', 'confirmedBy', 'confirmedAt']) &&
+                         incoming().keys().hasOnly(['supervisorUserId', 'pilgrimId', 'linkedUserId', 'medicationId', 'day', 'timeLabel', 'confirmedBy', 'confirmedAt']) &&
+                         isValidDoseLog(incoming(), supervisorUid) &&
+                         (isOwner(supervisorUid) || (
+                           isLinkedPilgrimOf(supervisorUid, incoming().pilgrimId) &&
+                           incoming().linkedUserId == request.auth.uid &&
+                           incoming().confirmedBy == 'pilgrim'
+                         ));
+        allow update: if false;
+        allow delete: if isValidId(supervisorUid) && isValidId(logId) &&
+                         (isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid));
+      }
+
+      match /movements/{moveId} {
+        allow get: if isValidId(supervisorUid) && isValidId(moveId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(moveId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'title', 'kind', 'day', 'timeLabel', 'place', 'groupId', 'notes', 'source', 'demo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'kind', 'day', 'timeLabel', 'place', 'groupId', 'notes', 'source', 'demo', 'createdAt', 'updatedAt']) &&
+                         isValidMovement(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(moveId) &&
+                         isOwner(supervisorUid) &&
+                         isValidMovement(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'kind', 'day', 'timeLabel', 'place', 'groupId', 'notes', 'source', 'demo', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(moveId) && isOwner(supervisorUid);
+      }
+
+      match /instructions/{instrId} {
+        allow get: if isValidId(supervisorUid) && isValidId(instrId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(instrId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'body', 'targetType', 'targetId', 'urgent', 'demo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'body', 'targetType', 'targetId', 'urgent', 'demo', 'createdAt', 'updatedAt']) &&
+                         isValidInstruction(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(instrId) &&
+                         isOwner(supervisorUid) &&
+                         isValidInstruction(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['body', 'targetType', 'targetId', 'urgent', 'demo', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(instrId) && isOwner(supervisorUid);
+      }
+
+      match /instructionReads/{readId} {
+        allow get: if isValidId(supervisorUid) && isValidId(readId) &&
+                      (isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid));
+        allow list: if isOwner(supervisorUid) || (isSignedIn() && existing().linkedUserId == request.auth.uid);
+        allow create: if isValidId(supervisorUid) && isValidId(readId) &&
+                         incoming().keys().hasAll(['supervisorUserId', 'instructionId', 'pilgrimId', 'linkedUserId', 'readAt']) &&
+                         incoming().keys().hasOnly(['supervisorUserId', 'instructionId', 'pilgrimId', 'linkedUserId', 'readAt']) &&
+                         isValidInstructionRead(incoming(), supervisorUid) &&
+                         (isOwner(supervisorUid) || (
+                           isLinkedPilgrimOf(supervisorUid, incoming().pilgrimId) &&
+                           incoming().linkedUserId == request.auth.uid
+                         ));
+        allow update: if false;
+        allow delete: if isValidId(supervisorUid) && isValidId(readId) && isOwner(supervisorUid);
+      }
+
+      match /pilgrimInboxes/{pilgrimId} {
+        allow get: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                      (isOwner(supervisorUid) || isLinkedPilgrimOf(supervisorUid, pilgrimId));
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'pilgrimId', 'linkedUserId', 'groupName', 'umrahDate', 'umrahTime', 'umrahMeetingPoint', 'meds', 'movements', 'instructions', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'pilgrimId', 'linkedUserId', 'groupName', 'umrahDate', 'umrahTime', 'umrahMeetingPoint', 'meds', 'movements', 'instructions', 'updatedAt']) &&
+                         isValidPilgrimInbox(incoming(), supervisorUid, pilgrimId);
+        allow update: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
+                         isOwner(supervisorUid) &&
+                         isValidPilgrimInbox(incoming(), supervisorUid, pilgrimId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().pilgrimId == existing().pilgrimId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'groupName', 'umrahDate', 'umrahTime', 'umrahMeetingPoint', 'meds', 'movements', 'instructions', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(pilgrimId) && isOwner(supervisorUid);
+      }
+    }
+
+    // 5. Access Codes (6-digit code lookup, get only - never list)
+    match /accessCodes/{code} {
+      allow get: if isValidCode(code) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidCode(code) &&
+                       isSignedIn() &&
+                       incoming().supervisorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['supervisorUid', 'pilgrimId', 'linkedUserId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['supervisorUid', 'pilgrimId', 'linkedUserId', 'createdAt', 'updatedAt']) &&
+                       isValidAccessCode(incoming());
+      allow update: if isValidCode(code) &&
+                       isSignedIn() &&
+                       isValidAccessCode(incoming()) &&
+                       incoming().supervisorUid == existing().supervisorUid &&
+                       incoming().pilgrimId == existing().pilgrimId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().supervisorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'updatedAt'])) ||
+                         (request.auth.uid != existing().supervisorUid &&
+                          existing().linkedUserId == '' &&
+                          incoming().linkedUserId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'updatedAt']) &&
+                          existsAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)) &&
+                          getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.pilgrimId == existing().pilgrimId)
+                       );
+      allow delete: if isValidCode(code) && isSignedIn() && existing().supervisorUid == request.auth.uid;
+    }
+
+    // 6. Pilgrim Links (Maps pilgrim Google UID -> supervisor campaign & pilgrimId)
+    match /pilgrimLinks/{pilgrimUserUid} {
+      allow get: if isValidId(pilgrimUserUid) && isOwner(pilgrimUserUid);
+      allow list: if false;
+      allow create: if isValidId(pilgrimUserUid) &&
+                       isOwner(pilgrimUserUid) &&
+                       incoming().keys().hasAll(['supervisorUid', 'pilgrimId', 'accessCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['supervisorUid', 'pilgrimId', 'accessCode', 'createdAt', 'updatedAt']) &&
+                       isValidPilgrimLink(incoming(), pilgrimUserUid) &&
+                       incoming().supervisorUid != pilgrimUserUid &&
+                       exists(/databases/$(database)/documents/accessCodes/$(incoming().accessCode)) &&
+                       get(/databases/$(database)/documents/accessCodes/$(incoming().accessCode)).data.supervisorUid == incoming().supervisorUid &&
+                       get(/databases/$(database)/documents/accessCodes/$(incoming().accessCode)).data.pilgrimId == incoming().pilgrimId &&
+                       get(/databases/$(database)/documents/accessCodes/$(incoming().accessCode)).data.linkedUserId == '' &&
+                       getAfter(/databases/$(database)/documents/accessCodes/$(incoming().accessCode)).data.linkedUserId == pilgrimUserUid &&
+                       getAfter(/databases/$(database)/documents/campaigns/$(incoming().supervisorUid)/pilgrims/$(incoming().pilgrimId)).data.linkedUserId == pilgrimUserUid;
+      allow update: if false;
+      allow delete: if isValidId(pilgrimUserUid) &&
+                       isSignedIn() &&
+                       (request.auth.uid == pilgrimUserUid || existing().supervisorUid == request.auth.uid);
+    }
+  }
+}

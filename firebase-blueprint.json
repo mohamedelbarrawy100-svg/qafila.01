@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Hajj supervisor campaign configuration and contact info.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "startDate": { "type": "string" },
+        "days": { "type": "integer" },
+        "hotelName": { "type": "string" },
+        "supervisorName": { "type": "string" },
+        "supervisorPhone": { "type": "string" },
+        "notes": { "type": "string" },
+        "arafahDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "startDate", "days", "hotelName", "supervisorName", "supervisorPhone", "notes", "arafahDate", "createdAt", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Umrah and movement group within a campaign.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "umrahDate": { "type": "string" },
+        "umrahTime": { "type": "string" },
+        "meetingPoint": { "type": "string" },
+        "notes": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "umrahDate", "umrahTime", "meetingPoint", "notes", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Pilgrim": {
+      "title": "Pilgrim",
+      "description": "Pilgrim dossier including travel, housing, health, and link status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "linkedUserId": { "type": "string" },
+        "refCode": { "type": "string" },
+        "accessCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "age": { "type": "integer" },
+        "phone": { "type": "string" },
+        "passportNo": { "type": "string" },
+        "visaNo": { "type": "string" },
+        "qrPayload": { "type": "string" },
+        "address": { "type": "string" },
+        "country": { "type": "string" },
+        "hotelName": { "type": "string" },
+        "roomNo": { "type": "string" },
+        "bedNo": { "type": "string" },
+        "egyptContactName": { "type": "string" },
+        "egyptContactPhone": { "type": "string" },
+        "healthStatus": { "type": "string", "enum": ["healthy", "chronic", "needs_care"] },
+        "conditions": { "type": "string" },
+        "habits": { "type": "string" },
+        "commitments": { "type": "string" },
+        "groupId": { "type": "string" },
+        "notes": { "type": "string" },
+        "demo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "linkedUserId", "refCode", "accessCode", "fullName", "gender", "age",
+        "phone", "passportNo", "visaNo", "qrPayload", "address", "country", "hotelName",
+        "roomNo", "bedNo", "egyptContactName", "egyptContactPhone", "healthStatus",
+        "conditions", "habits", "commitments", "groupId", "notes", "demo", "createdAt", "updatedAt"
+      ]
+    },
+    "Medication": {
+      "title": "Medication",
+      "description": "Pilgrim medication schedule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "name": { "type": "string" },
+        "dose": { "type": "string" },
+        "times": { "type": "array" },
+        "notes": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pilgrimId", "name", "dose", "times", "notes", "active", "createdAt", "updatedAt"]
+    },
+    "DoseLog": {
+      "title": "DoseLog",
+      "description": "Daily medication dose confirmation record.",
+      "type": "object",
+      "properties": {
+        "supervisorUserId": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "linkedUserId": { "type": "string" },
+        "medicationId": { "type": "string" },
+        "day": { "type": "string" },
+        "timeLabel": { "type": "string" },
+        "confirmedBy": { "type": "string", "enum": ["supervisor", "pilgrim"] },
+        "confirmedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supervisorUserId", "pilgrimId", "linkedUserId", "medicationId", "day", "timeLabel", "confirmedBy", "confirmedAt"]
+    },
+    "Movement": {
+      "title": "Movement",
+      "description": "Scheduled Hajj ritual or group movement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "type": "string" },
+        "day": { "type": "string" },
+        "timeLabel": { "type": "string" },
+        "place": { "type": "string" },
+        "groupId": { "type": "string" },
+        "notes": { "type": "string" },
+        "source": { "type": "string", "enum": ["manual", "template"] },
+        "demo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "kind", "day", "timeLabel", "place", "groupId", "notes", "source", "demo", "createdAt", "updatedAt"]
+    },
+    "Instruction": {
+      "title": "Instruction",
+      "description": "Supervisor broadcast or targeted instruction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "body": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["all", "group", "pilgrim"] },
+        "targetId": { "type": "string" },
+        "urgent": { "type": "boolean" },
+        "demo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "body", "targetType", "targetId", "urgent", "demo", "createdAt", "updatedAt"]
+    },
+    "InstructionRead": {
+      "title": "InstructionRead",
+      "description": "Read receipt for a pilgrim viewing an instruction.",
+      "type": "object",
+      "properties": {
+        "supervisorUserId": { "type": "string" },
+        "instructionId": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "linkedUserId": { "type": "string" },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supervisorUserId", "instructionId", "pilgrimId", "linkedUserId", "readAt"]
+    },
+    "PilgrimInbox": {
+      "title": "PilgrimInbox",
+      "description": "Read-optimized per-pilgrim view of medications, movements, Umrah, and instructions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "linkedUserId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "umrahDate": { "type": "string" },
+        "umrahTime": { "type": "string" },
+        "umrahMeetingPoint": { "type": "string" },
+        "meds": { "type": "array" },
+        "movements": { "type": "array" },
+        "instructions": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pilgrimId", "linkedUserId", "groupName", "umrahDate", "umrahTime", "umrahMeetingPoint", "meds", "movements", "instructions", "updatedAt"]
+    },
+    "AccessCode": {
+      "title": "AccessCode",
+      "description": "6-digit code lookup for pilgrim account linking.",
+      "type": "object",
+      "properties": {
+        "supervisorUid": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "linkedUserId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supervisorUid", "pilgrimId", "linkedUserId", "createdAt", "updatedAt"]
+    },
+    "PilgrimLink": {
+      "title": "PilgrimLink",
+      "description": "Links a signed-in pilgrim user UID to their supervisor campaign and pilgrim record.",
+      "type": "object",
+      "properties": {
+        "supervisorUid": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "accessCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supervisorUid", "pilgrimId", "accessCode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/campaigns/{supervisorUid}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Supervisor campaign document."
+    },
+    "/campaigns/{supervisorUid}/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Campaign groups."
+    },
+    "/campaigns/{supervisorUid}/pilgrims/{pilgrimId}": {
+      "schema": { "$ref": "#/entities/Pilgrim" },
+      "description": "Pilgrims registered in the campaign."
+    },
+    "/campaigns/{supervisorUid}/medications/{medId}": {
+      "schema": { "$ref": "#/entities/Medication" },
+      "description": "Medications assigned to pilgrims."
+    },
+    "/campaigns/{supervisorUid}/doseLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DoseLog" },
+      "description": "Medication dose confirmation logs."
+    },
+    "/campaigns/{supervisorUid}/movements/{moveId}": {
+      "schema": { "$ref": "#/entities/Movement" },
+      "description": "Scheduled ritual movements."
+    },
+    "/campaigns/{supervisorUid}/instructions/{instrId}": {
+      "schema": { "$ref": "#/entities/Instruction" },
+      "description": "Instructions sent by supervisor."
+    },
+    "/campaigns/{supervisorUid}/instructionReads/{readId}": {
+      "schema": { "$ref": "#/entities/InstructionRead" },
+      "description": "Read receipts for instructions."
+    },
+    "/campaigns/{supervisorUid}/pilgrimInboxes/{pilgrimId}": {
+      "schema": { "$ref": "#/entities/PilgrimInbox" },
+      "description": "Per-pilgrim synchronized companion feed."
+    },
+    "/accessCodes/{code}": {
+      "schema": { "$ref": "#/entities/AccessCode" },
+      "description": "6-digit pilgrim access code mapping."
+    },
+    "/pilgrimLinks/{pilgrimUserUid}": {
+      "schema": { "$ref": "#/entities/PilgrimLink" },
+      "description": "Active pilgrim-to-supervisor binding."
+    }
+  }
+}
