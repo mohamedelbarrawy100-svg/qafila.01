@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.FieldVoiceMicButton
+import com.example.core.appendSpokenText
 import com.example.model.Gender
 import com.example.model.HealthStatus
 import com.example.model.Pilgrim
@@ -42,6 +44,7 @@ fun PilgrimFormScreen(
     workspace: SupervisorWorkspace,
     isBusy: Boolean,
     onBack: () -> Unit,
+    onVoiceError: (String) -> Unit = {},
     onSave: (
         fullName: String,
         gender: String,
@@ -110,6 +113,13 @@ fun PilgrimFormScreen(
                         value = fullName,
                         onValueChange = { fullName = it },
                         label = { Text("الاسم الكامل *") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> fullName = appendSpokenText(fullName, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrim_name_voice_button"
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("pilgrim_name_input")
                     )
@@ -282,6 +292,13 @@ fun PilgrimFormScreen(
                         value = conditions,
                         onValueChange = { conditions = it },
                         label = { Text("الأمراض والحساسية") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> conditions = appendSpokenText(conditions, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrim_conditions_voice_button"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
@@ -289,6 +306,13 @@ fun PilgrimFormScreen(
                         value = habits,
                         onValueChange = { habits = it },
                         label = { Text("العادات اليومية") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> habits = appendSpokenText(habits, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrim_habits_voice_button"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
@@ -296,6 +320,13 @@ fun PilgrimFormScreen(
                         value = commitments,
                         onValueChange = { commitments = it },
                         label = { Text("الالتزامات والاحتياجات") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> commitments = appendSpokenText(commitments, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrim_commitments_voice_button"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
@@ -303,6 +334,13 @@ fun PilgrimFormScreen(
                         value = notes,
                         onValueChange = { notes = it },
                         label = { Text("ملاحظات خاصة بالمشرف") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> notes = appendSpokenText(notes, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrim_notes_voice_button"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -324,7 +362,7 @@ fun PilgrimFormScreen(
                 ) {
                     Text(if (existing == null) "حفظ وتوليد رمز الدخول" else "حفظ التعديلات")
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(72.dp))
             }
         }
     }

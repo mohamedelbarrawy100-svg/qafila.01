@@ -56,6 +56,11 @@ service cloud.firestore {
              data.meetingPoint is string && data.meetingPoint.size() <= 80 &&
              data.notes is string && data.notes.size() <= 400 &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             (!('locationZone' in data) || data.locationZone in ['hotel', 'haram', 'mina', 'jamarat', 'muzdalifah', 'arafat', 'madinah']) &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (!('locationNote' in data) || (data.locationNote is string && data.locationNote.size() <= 200)) &&
+             (!('locationUpdatedAtMillis' in data) || (data.locationUpdatedAtMillis is int && data.locationUpdatedAtMillis >= 0)) &&
              isValidStamp(data.createdAt) &&
              isValidStamp(data.updatedAt);
     }
@@ -80,11 +85,19 @@ service cloud.firestore {
              data.egyptContactName is string && data.egyptContactName.size() <= 80 &&
              data.egyptContactPhone is string && data.egyptContactPhone.size() <= 30 &&
              data.healthStatus in ['healthy', 'chronic', 'needs_care'] &&
+             (!('delayStatus' in data) || data.delayStatus in ['on_time', 'delayed']) &&
+             (!('delayNote' in data) || (data.delayNote is string && data.delayNote.size() <= 300)) &&
              data.conditions is string && data.conditions.size() <= 500 &&
              data.habits is string && data.habits.size() <= 500 &&
              data.commitments is string && data.commitments.size() <= 500 &&
              data.groupId is string && data.groupId.size() <= 128 &&
              data.notes is string && data.notes.size() <= 800 &&
+             (!('locationZone' in data) || data.locationZone in ['', 'hotel', 'haram', 'mina', 'jamarat', 'muzdalifah', 'arafat', 'madinah']) &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (!('locationNote' in data) || (data.locationNote is string && data.locationNote.size() <= 200)) &&
+             (!('locationSource' in data) || data.locationSource in ['manual', 'gps', 'group']) &&
+             (!('locationUpdatedAtMillis' in data) || (data.locationUpdatedAtMillis is int && data.locationUpdatedAtMillis >= 0)) &&
              data.demo is bool &&
              isValidStamp(data.createdAt) &&
              isValidStamp(data.updatedAt);
@@ -99,8 +112,40 @@ service cloud.firestore {
              data.times[0] is string &&
              data.notes is string && data.notes.size() <= 300 &&
              data.active is bool &&
+             (!('stockItemId' in data) || (data.stockItemId is string && data.stockItemId.size() <= 128)) &&
+             (!('unitsPerDose' in data) || (data.unitsPerDose is int && data.unitsPerDose >= 1 && data.unitsPerDose <= 100)) &&
              isValidStamp(data.createdAt) &&
              isValidStamp(data.updatedAt);
+    }
+
+    function isValidMedInventoryItem(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.category in ['chronic', 'painkiller', 'antibiotic', 'respiratory', 'digestive', 'vitamins', 'other'] &&
+             data.strength is string && data.strength.size() <= 40 &&
+             data.unit in ['tablet', 'capsule', 'strip', 'box', 'bottle', 'inhaler', 'ampoule', 'sachet'] &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 100000 &&
+             data.lowThreshold is int && data.lowThreshold >= 0 && data.lowThreshold <= 10000 &&
+             data.expiryDate is string && (data.expiryDate.size() == 0 || data.expiryDate.size() == 10) &&
+             data.notes is string && data.notes.size() <= 400 &&
+             data.demo is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidMedDispenseLog(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.stockItemId is string && data.stockItemId.size() <= 128 &&
+             data.medicationName is string && data.medicationName.size() >= 1 && data.medicationName.size() <= 80 &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.pilgrimName is string && data.pilgrimName.size() >= 1 && data.pilgrimName.size() <= 80 &&
+             data.quantityDispensed is int && data.quantityDispensed >= 1 && data.quantityDispensed <= 10000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.reason is string && data.reason.size() <= 300 &&
+             data.dispensedBy in ['supervisor'] &&
+             data.day is string && data.day.size() == 10 &&
+             data.demo is bool &&
+             isValidStamp(data.dispensedAt);
     }
 
     function isValidDoseLog(data, supervisorUid) {
@@ -178,6 +223,68 @@ service cloud.firestore {
              isValidStamp(data.updatedAt);
     }
 
+    function isValidRitualStep(data, supervisorUid, stepId) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.stepKey is string && data.stepKey == stepId &&
+             data.completed is bool &&
+             data.notes is string && data.notes.size() <= 600 &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidSupervisorAlert(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.alertType in ['health_change', 'health_emergency', 'group_delay', 'low_stock'] &&
+             data.pilgrimId is string && isValidId(data.pilgrimId) &&
+             data.pilgrimName is string && data.pilgrimName.size() >= 1 && data.pilgrimName.size() <= 80 &&
+             data.roomNo is string && data.roomNo.size() <= 20 &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.groupName is string && data.groupName.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+             data.severity in ['high', 'medium'] &&
+             data.resolved is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidSupplyItem(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.category in ['medical_device', 'mobility', 'pilgrim_belonging', 'documents', 'camp_logistics', 'hydration', 'safety', 'other'] &&
+             data.specs is string && data.specs.size() <= 120 &&
+             data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 24 &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 100000 &&
+             data.ownerScope in ['supervisor', 'pilgrim'] &&
+             data.pilgrimId is string && data.pilgrimId.size() <= 128 &&
+             (data.pilgrimId == '' || isValidId(data.pilgrimId)) &&
+             data.pilgrimName is string && data.pilgrimName.size() <= 80 &&
+             data.storageLocation is string && data.storageLocation.size() <= 80 &&
+             data.status in ['active', 'archived'] &&
+             data.source in ['manual', 'ai_camera', 'ai_voice'] &&
+             data.notes is string && data.notes.size() <= 400 &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
+    function isValidAiCaptureArchive(data, supervisorUid) {
+      return data.userId is string && data.userId == supervisorUid &&
+             data.captureMode in ['image', 'audio'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.summary is string && data.summary.size() <= 800 &&
+             data.transcript is string && data.transcript.size() <= 2000 &&
+             data.ownerScope in ['supervisor', 'pilgrim', 'mixed'] &&
+             data.pilgrimId is string && data.pilgrimId.size() <= 128 &&
+             (data.pilgrimId == '' || isValidId(data.pilgrimId)) &&
+             data.pilgrimName is string && data.pilgrimName.size() <= 80 &&
+             data.totalItems is int && data.totalItems >= 0 && data.totalItems <= 500 &&
+             data.totalUnits is int && data.totalUnits >= 0 && data.totalUnits <= 100000 &&
+             data.itemsSummary is string && data.itemsSummary.size() <= 2000 &&
+             data.routedSections is list && data.routedSections.size() <= 20 &&
+             data.archivedOnly is bool &&
+             isValidStamp(data.createdAt) &&
+             isValidStamp(data.updatedAt);
+    }
+
     // 4. Campaigns & Subcollections
     match /campaigns/{supervisorUid} {
       allow get: if isValidId(supervisorUid) && (isOwner(supervisorUid) || isLinkedMemberOf(supervisorUid));
@@ -201,14 +308,14 @@ service cloud.firestore {
         allow create: if isValidId(supervisorUid) && isValidId(groupId) &&
                          isOwner(supervisorUid) &&
                          incoming().keys().hasAll(['userId', 'name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'locationZone', 'latitude', 'longitude', 'locationNote', 'locationUpdatedAtMillis', 'createdAt', 'updatedAt']) &&
                          isValidGroup(incoming(), supervisorUid);
         allow update: if isValidId(supervisorUid) && isValidId(groupId) &&
                          isOwner(supervisorUid) &&
                          isValidGroup(incoming(), supervisorUid) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'umrahDate', 'umrahTime', 'meetingPoint', 'notes', 'sortOrder', 'locationZone', 'latitude', 'longitude', 'locationNote', 'locationUpdatedAtMillis', 'updatedAt']);
         allow delete: if isValidId(supervisorUid) && isValidId(groupId) && isOwner(supervisorUid);
       }
 
@@ -219,7 +326,7 @@ service cloud.firestore {
         allow create: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
                          isOwner(supervisorUid) &&
                          incoming().keys().hasAll(['userId', 'linkedUserId', 'refCode', 'accessCode', 'fullName', 'gender', 'age', 'phone', 'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName', 'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus', 'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'linkedUserId', 'refCode', 'accessCode', 'fullName', 'gender', 'age', 'phone', 'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName', 'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus', 'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'linkedUserId', 'refCode', 'accessCode', 'fullName', 'gender', 'age', 'phone', 'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName', 'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus', 'delayStatus', 'delayNote', 'conditions', 'habits', 'commitments', 'groupId', 'notes', 'locationZone', 'latitude', 'longitude', 'locationNote', 'locationSource', 'locationUpdatedAtMillis', 'demo', 'createdAt', 'updatedAt']) &&
                          isValidPilgrim(incoming(), supervisorUid);
         allow update: if isValidId(supervisorUid) && isValidId(pilgrimId) &&
                          isValidPilgrim(incoming(), supervisorUid) &&
@@ -230,7 +337,9 @@ service cloud.firestore {
                               'linkedUserId', 'accessCode', 'fullName', 'gender', 'age', 'phone',
                               'passportNo', 'visaNo', 'qrPayload', 'address', 'country', 'hotelName',
                               'roomNo', 'bedNo', 'egyptContactName', 'egyptContactPhone', 'healthStatus',
-                              'conditions', 'habits', 'commitments', 'groupId', 'notes', 'demo', 'updatedAt'
+                              'delayStatus', 'delayNote', 'conditions', 'habits', 'commitments', 'groupId',
+                              'notes', 'locationZone', 'latitude', 'longitude', 'locationNote',
+                              'locationSource', 'locationUpdatedAtMillis', 'demo', 'updatedAt'
                             ])) ||
                            (isSignedIn() && request.auth.uid != supervisorUid &&
                             existing().linkedUserId == '' &&
@@ -238,7 +347,17 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'updatedAt']) &&
                             existsAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)) &&
                             getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.supervisorUid == supervisorUid &&
-                            getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.pilgrimId == pilgrimId)
+                            getAfter(/databases/$(database)/documents/pilgrimLinks/$(request.auth.uid)).data.pilgrimId == pilgrimId) ||
+                           (isSignedIn() && request.auth.uid != supervisorUid &&
+                            existing().linkedUserId == request.auth.uid &&
+                            incoming().healthStatus == 'needs_care' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['healthStatus', 'updatedAt'])) ||
+                           (isSignedIn() && request.auth.uid != supervisorUid &&
+                            existing().linkedUserId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'locationZone', 'latitude', 'longitude', 'locationNote',
+                              'locationSource', 'locationUpdatedAtMillis', 'updatedAt'
+                            ]))
                          );
         allow delete: if isValidId(supervisorUid) && isValidId(pilgrimId) && isOwner(supervisorUid);
       }
@@ -249,7 +368,7 @@ service cloud.firestore {
         allow create: if isValidId(supervisorUid) && isValidId(medId) &&
                          isOwner(supervisorUid) &&
                          incoming().keys().hasAll(['userId', 'pilgrimId', 'name', 'dose', 'times', 'notes', 'active', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'pilgrimId', 'name', 'dose', 'times', 'notes', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'pilgrimId', 'name', 'dose', 'times', 'notes', 'active', 'stockItemId', 'unitsPerDose', 'createdAt', 'updatedAt']) &&
                          isValidMedication(incoming(), supervisorUid);
         allow update: if isValidId(supervisorUid) && isValidId(medId) &&
                          isOwner(supervisorUid) &&
@@ -257,8 +376,41 @@ service cloud.firestore {
                          incoming().userId == existing().userId &&
                          incoming().pilgrimId == existing().pilgrimId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dose', 'times', 'notes', 'active', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dose', 'times', 'notes', 'active', 'stockItemId', 'unitsPerDose', 'updatedAt']);
         allow delete: if isValidId(supervisorUid) && isValidId(medId) && isOwner(supervisorUid);
+      }
+
+      match /medInventory/{stockId} {
+        allow get: if isValidId(supervisorUid) && isValidId(stockId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(stockId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'strength', 'unit', 'quantity', 'lowThreshold', 'expiryDate', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'strength', 'unit', 'quantity', 'lowThreshold', 'expiryDate', 'notes', 'demo', 'createdAt', 'updatedAt']) &&
+                         isValidMedInventoryItem(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(stockId) &&
+                         isOwner(supervisorUid) &&
+                         isValidMedInventoryItem(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'strength', 'unit', 'quantity', 'lowThreshold', 'expiryDate', 'notes', 'demo', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(stockId) && isOwner(supervisorUid);
+      }
+
+      match /dispenseLogs/{dispenseId} {
+        allow get: if isValidId(supervisorUid) && isValidId(dispenseId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(dispenseId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'stockItemId', 'medicationName', 'pilgrimId', 'pilgrimName', 'quantityDispensed', 'unit', 'reason', 'dispensedBy', 'day', 'demo', 'dispensedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'stockItemId', 'medicationName', 'pilgrimId', 'pilgrimName', 'quantityDispensed', 'unit', 'reason', 'dispensedBy', 'day', 'demo', 'dispensedAt']) &&
+                         isValidMedDispenseLog(incoming(), supervisorUid) &&
+                         (incoming().stockItemId == '' || (
+                           isValidId(incoming().stockItemId) &&
+                           existsAfter(/databases/$(database)/documents/campaigns/$(supervisorUid)/medInventory/$(incoming().stockItemId))
+                         ));
+        allow update: if false;
+        allow delete: if isValidId(supervisorUid) && isValidId(dispenseId) && isOwner(supervisorUid);
       }
 
       match /doseLogs/{logId} {
@@ -345,6 +497,80 @@ service cloud.firestore {
                          incoming().pilgrimId == existing().pilgrimId &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUserId', 'groupName', 'umrahDate', 'umrahTime', 'umrahMeetingPoint', 'meds', 'movements', 'instructions', 'updatedAt']);
         allow delete: if isValidId(supervisorUid) && isValidId(pilgrimId) && isOwner(supervisorUid);
+      }
+
+      match /ritualSteps/{stepId} {
+        allow get: if isValidId(supervisorUid) && isValidId(stepId) && (isOwner(supervisorUid) || isLinkedMemberOf(supervisorUid));
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(stepId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'stepKey', 'completed', 'notes', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'stepKey', 'completed', 'notes', 'updatedAt']) &&
+                         isValidRitualStep(incoming(), supervisorUid, stepId);
+        allow update: if isValidId(supervisorUid) && isValidId(stepId) &&
+                         isOwner(supervisorUid) &&
+                         isValidRitualStep(incoming(), supervisorUid, stepId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().stepKey == existing().stepKey &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'notes', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(stepId) && isOwner(supervisorUid);
+      }
+
+      match /alerts/{alertId} {
+        allow get: if isValidId(supervisorUid) && isValidId(alertId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(alertId) &&
+                         (isOwner(supervisorUid) || (
+                           isLinkedPilgrimOf(supervisorUid, incoming().pilgrimId) &&
+                           incoming().alertType == 'health_emergency' &&
+                           incoming().severity == 'high' &&
+                           incoming().resolved == false
+                         )) &&
+                         incoming().keys().hasAll(['userId', 'alertType', 'pilgrimId', 'pilgrimName', 'roomNo', 'groupId', 'groupName', 'title', 'message', 'severity', 'resolved', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'alertType', 'pilgrimId', 'pilgrimName', 'roomNo', 'groupId', 'groupName', 'title', 'message', 'severity', 'resolved', 'createdAt', 'updatedAt']) &&
+                         isValidSupervisorAlert(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(alertId) &&
+                         isOwner(supervisorUid) &&
+                         isValidSupervisorAlert(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().pilgrimId == existing().pilgrimId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'severity', 'title', 'message', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(alertId) && isOwner(supervisorUid);
+      }
+
+      match /supplyItems/{supplyId} {
+        allow get: if isValidId(supervisorUid) && isValidId(supplyId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(supplyId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'specs', 'unitLabel', 'quantity', 'ownerScope', 'pilgrimId', 'pilgrimName', 'storageLocation', 'status', 'source', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'specs', 'unitLabel', 'quantity', 'ownerScope', 'pilgrimId', 'pilgrimName', 'storageLocation', 'status', 'source', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidSupplyItem(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(supplyId) &&
+                         isOwner(supervisorUid) &&
+                         isValidSupplyItem(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'specs', 'unitLabel', 'quantity', 'ownerScope', 'pilgrimId', 'pilgrimName', 'storageLocation', 'status', 'notes', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(supplyId) && isOwner(supervisorUid);
+      }
+
+      match /aiCaptureArchives/{archiveId} {
+        allow get: if isValidId(supervisorUid) && isValidId(archiveId) && isOwner(supervisorUid);
+        allow list: if isOwner(supervisorUid);
+        allow create: if isValidId(supervisorUid) && isValidId(archiveId) &&
+                         isOwner(supervisorUid) &&
+                         incoming().keys().hasAll(['userId', 'captureMode', 'title', 'summary', 'transcript', 'ownerScope', 'pilgrimId', 'pilgrimName', 'totalItems', 'totalUnits', 'itemsSummary', 'routedSections', 'archivedOnly', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'captureMode', 'title', 'summary', 'transcript', 'ownerScope', 'pilgrimId', 'pilgrimName', 'totalItems', 'totalUnits', 'itemsSummary', 'routedSections', 'archivedOnly', 'createdAt', 'updatedAt']) &&
+                         isValidAiCaptureArchive(incoming(), supervisorUid);
+        allow update: if isValidId(supervisorUid) && isValidId(archiveId) &&
+                         isOwner(supervisorUid) &&
+                         isValidAiCaptureArchive(incoming(), supervisorUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'routedSections', 'archivedOnly', 'updatedAt']);
+        allow delete: if isValidId(supervisorUid) && isValidId(archiveId) && isOwner(supervisorUid);
       }
     }
 

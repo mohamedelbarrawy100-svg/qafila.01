@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.onGoogleSignInClicked
+import com.example.ui.components.HaramainScreenBackdrop
 import com.example.ui.components.QafilahCard
 
 @Composable
@@ -59,14 +62,18 @@ fun AuthScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Box(
+        HaramainScreenBackdrop(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
+                .padding(innerPadding)
         ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
@@ -108,19 +115,25 @@ fun AuthScreen(
                     FeatureRow(
                         icon = Icons.Default.AutoAwesome,
                         title = "مساعد شخصي ذكي للمشرف",
-                        subtitle = "ملخصات فورية، تنبيهات الحالات الحرجة، وصياغة تعميمات جاهزة للحجاج."
+                        subtitle = "ملخصات فورية، تنبيهات الحالات الحرجة، وصياغة تعميمات جاهزة للحجاج.",
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer
                     )
                     Spacer(Modifier.height(12.dp))
                     FeatureRow(
                         icon = Icons.Default.MedicalServices,
                         title = "متابعة دقيقة للأدوية والجرعات",
-                        subtitle = "تنبيه بالجرعات الفائتة والمستحقة مع تأكيد فوري من هاتف الحاج أو المشرف."
+                        subtitle = "تنبيه بالجرعات الفائتة والمستحقة مع تأكيد فوري من هاتف الحاج أو المشرف.",
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer
                     )
                     Spacer(Modifier.height(12.dp))
                     FeatureRow(
                         icon = Icons.Default.Mosque,
                         title = "شاشة مرافقة للحاج برمز ٦ أرقام",
-                        subtitle = "يعرف الحاج غرفته وأدويته وتوقيت عمرته وتعليمات المشرف دون تعقيد."
+                        subtitle = "يعرف الحاج غرفته وأدويته وتوقيت عمرته وتعليمات المشرف دون تعقيد.",
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer
                     )
                 }
 
@@ -200,12 +213,15 @@ fun AuthScreen(
         }
     }
 }
+}
 
 @Composable
 private fun FeatureRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String
+    subtitle: String,
+    iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+    iconBg: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer
 ) {
     Row(
         verticalAlignment = Alignment.Top,
@@ -213,19 +229,19 @@ private fun FeatureRow(
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer
+            color = iconBg
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = iconTint,
                 modifier = Modifier
                     .padding(8.dp)
                     .size(20.dp)
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,

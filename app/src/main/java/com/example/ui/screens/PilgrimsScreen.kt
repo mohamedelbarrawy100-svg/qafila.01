@@ -4,6 +4,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.DropdownMenu
@@ -33,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,16 +47,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.VoiceInputButton
 import com.example.model.HealthStatus
+import com.example.model.Pilgrim
 import com.example.model.PilgrimFilter
 import com.example.model.PilgrimSort
 import com.example.model.QafilahCopy
 import com.example.model.QafilahTime
 import com.example.model.SupervisorWorkspace
 import com.example.ui.components.QafilahCard
+import com.example.ui.components.ReportExportIconButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.QafilahTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PilgrimsScreen(
     workspace: SupervisorWorkspace,
@@ -62,7 +71,10 @@ fun PilgrimsScreen(
     onFilterChange: (PilgrimFilter) -> Unit,
     onSortChange: (PilgrimSort) -> Unit,
     onOpenNewPilgrim: () -> Unit,
-    onOpenPilgrimDetail: (String) -> Unit
+    onOpenPilgrimDetail: (String) -> Unit,
+    onToggleDelay: (Pilgrim, Boolean) -> Unit = { _, _ -> },
+    onExportPilgrimsPdf: (filteredIds: List<String>, filterSummary: String) -> Unit = { _, _ -> },
+    onVoiceError: (String) -> Unit = {}
 ) {
     val groupMap = remember(workspace.groups) { workspace.groups.associateBy { it.id } }
     val medCountMap = remember(workspace.medications) {
@@ -82,6 +94,7 @@ fun PilgrimsScreen(
                     p.passportNo.lowercase().contains(q)
                 val matchesFilter = when (activeFilter) {
                     PilgrimFilter.ALL -> true
+                    PilgrimFilter.DELAYED -> p.delayStatus == "delayed"
                     PilgrimFilter.MALE -> p.gender == "male"
                     PilgrimFilter.FEMALE -> p.gender == "female"
                     PilgrimFilter.OVER60 -> p.age >= 60
@@ -129,26 +142,46 @@ fun PilgrimsScreen(
                 ) {
                     Text(
                         text = "الحجاج (${QafilahTime.toArabicDigits(filtered.size)} / ${QafilahTime.toArabicDigits(workspace.pilgrims.size)})",
-                        style = MaterialTheme.typography.headlineMedium
+                        style = MaterialTheme.typography.titleLarge
                     )
-                    Box {
-                        OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                            Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(activeSort.label)
-                        }
-                        DropdownMenu(
-                            expanded = sortMenuExpanded,
-                            onDismissRequest = { sortMenuExpanded = false }
-                        ) {
-                            PilgrimSort.entries.forEach { sort ->
-                                DropdownMenuItem(
-                                    text = { Text(sort.label) },
-                                    onClick = {
-                                        onSortChange(sort)
-                                        sortMenuExpanded = false
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReportExportIconButton(
+                            onClick = {
+                                val summary = buildString {
+                                    append("التصفية: ${activeFilter.label} • الترتيب: ${activeSort.label}")
+                                    if (searchQuery.isNotBlank()) {
+                                        append(" • بحث: «${searchQuery.trim()}»")
                                     }
-                                )
+                                }
+                                onExportPilgrimsPdf(filtered.map { it.id }, summary)
+                            },
+                            testTagName = "pilgrims_export_pdf_button"
+                        )
+                        Box {
+                            OutlinedButton(
+                                onClick = { sortMenuExpanded = true },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(activeSort.label)
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false }
+                            ) {
+                                PilgrimSort.entries.forEach { sort ->
+                                    DropdownMenuItem(
+                                        text = { Text(sort.label) },
+                                        onClick = {
+                                            onSortChange(sort)
+                                            sortMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -158,12 +191,22 @@ fun PilgrimsScreen(
                     value = searchQuery,
                     onValueChange = onSearchChange,
                     placeholder = { Text("ابحث بالاسم، الغرفة، الكود، أو الهاتف...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "مسح البحث")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(
+                                    onClick = { onSearchChange("") },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "مسح البحث", modifier = Modifier.size(18.dp))
+                                }
                             }
+                            VoiceInputButton(
+                                onTextResult = { spoken -> onSearchChange(spoken) },
+                                onError = onVoiceError,
+                                testTagName = "pilgrims_voice_search_button"
+                            )
                         }
                     },
                     singleLine = true,
@@ -237,22 +280,54 @@ fun PilgrimsScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                StatusBadge(label = grpName)
-                                if (medsCount > 0) {
-                                    StatusBadge(label = "${QafilahTime.toArabicDigits(medsCount)} دواء")
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    StatusBadge(label = grpName)
+                                    if (p.delayStatus == "delayed") {
+                                        StatusBadge(
+                                            label = "متأخر عن المجموعة",
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    if (medsCount > 0) {
+                                        StatusBadge(label = "${QafilahTime.toArabicDigits(medsCount)} دواء")
+                                    }
+                                    if (p.linkedUserId.isNotBlank()) {
+                                        StatusBadge(
+                                            label = "متصل بهاتف",
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (p.demo) {
+                                        StatusBadge(label = "تجريبي")
+                                    }
                                 }
-                                if (p.linkedUserId.isNotBlank()) {
-                                    StatusBadge(
-                                        label = "متصل بهاتف",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.primary
+                                val isDelayed = p.delayStatus == "delayed"
+                                TextButton(
+                                    onClick = { onToggleDelay(p, !isDelayed) },
+                                    modifier = Modifier.testTag("quick_delay_toggle_${p.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDelayed) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = if (isDelayed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                }
-                                if (p.demo) {
-                                    StatusBadge(label = "تجريبي")
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isDelayed) "تأكيد الانتظام" else "تأخر",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isDelayed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }
@@ -263,7 +338,7 @@ fun PilgrimsScreen(
 
         ExtendedFloatingActionButton(
             onClick = onOpenNewPilgrim,
-            icon = { Icon(Icons.Default.Add, contentDescription = null) },
+            icon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
             text = { Text("إضافة حاج") },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

@@ -80,8 +80,11 @@ object QafilahTime {
             .take(12)
     }
 
+    @Volatile
+    var useArabicDigits: Boolean = true
+
     fun formatArabic12h(timeLabel: String): String {
-        val mins = parseTimeMinutes(timeLabel) ?: return timeLabel
+        val mins = parseTimeMinutes(timeLabel) ?: return toArabicDigitsStr(timeLabel)
         val h24 = mins / 60
         val m = mins % 60
         val suffix = if (h24 < 12) "ص" else "م"
@@ -90,7 +93,8 @@ object QafilahTime {
             h24 > 12 -> h24 - 12
             else -> h24
         }
-        return "%d:%02d %s".format(AR_LOCALE, h12, m, suffix)
+        val formatted = "%d:%02d %s".format(Locale.US, h12, m, suffix)
+        return toArabicDigitsStr(formatted)
     }
 
     fun formatArabicDate(dateStr: String): String {
@@ -107,8 +111,8 @@ object QafilahTime {
     }
 
     fun tripDayLabel(startDate: String, totalDays: Long, todayStr: String = todayRiyadh()): String {
-        val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: return "يوم ١"
-        val today = runCatching { LocalDate.parse(todayStr) }.getOrNull() ?: return "يوم ١"
+        val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: return "يوم ${toArabicDigits(1)}"
+        val today = runCatching { LocalDate.parse(todayStr) }.getOrNull() ?: return "يوم ${toArabicDigits(1)}"
         val diff = ChronoUnit.DAYS.between(start, today) + 1
         return when {
             diff < 1 -> "قبل السفر بـ ${toArabicDigits((1 - diff).toInt())} يوم"
@@ -144,6 +148,7 @@ object QafilahTime {
     }
 
     fun toArabicDigits(value: Int): String {
+        if (!useArabicDigits) return value.toString()
         val map = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
         return value.toString().map { ch ->
             if (ch in '0'..'9') map[ch - '0'] else ch
@@ -151,6 +156,7 @@ object QafilahTime {
     }
 
     fun toArabicDigitsStr(text: String): String {
+        if (!useArabicDigits) return text
         val map = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
         return text.map { ch ->
             if (ch in '0'..'9') map[ch - '0'] else ch

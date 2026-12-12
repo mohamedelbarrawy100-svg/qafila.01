@@ -7,17 +7,24 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.QafilahRepository
+import com.example.model.AiCaptureArchive
+import com.example.model.AiDetectedItem
 import com.example.model.InboxInstruction
 import com.example.model.InboxMed
 import com.example.model.InboxMovement
+import com.example.model.MashaaerZone
 import com.example.model.Medication
+import com.example.model.MedicationDispenseLog
+import com.example.model.MedicationInventoryItem
 import com.example.model.PhoneBundle
 import com.example.model.Pilgrim
 import com.example.model.PilgrimFilter
 import com.example.model.PilgrimLink
 import com.example.model.PilgrimSort
+import com.example.model.QafilahCopy
 import com.example.model.QafilahTime
 import com.example.model.SupervisorWorkspace
+import com.example.model.SupplyItem
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -302,8 +309,35 @@ class QafilahViewModel(
         }
     }
 
-    fun rotateAccessCode(pilgrim: Pilgrim) = runAction("تم توليد رمز دخول جديد وإلغاء الربط السابق") {
-        repo.rotateAccessCode(pilgrim)
+    fun rotateAccessCode(pilgrim: Pilgrim, onGenerated: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repo.rotateAccessCode(pilgrim)
+            _isBusy.value = false
+            res.onSuccess { newCode ->
+                _statusMessage.value = "تم توليد رمز التحقق الجديد (${QafilahCopy.spacedCode(newCode)}) وإلغاء الربط السابق"
+                onGenerated(newCode)
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "تعذر توليد رمز تحقق جديد."
+            }
+        }
+    }
+
+    fun ensureMissingAccessCodes(pilgrims: List<Pilgrim>) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repo.ensureMissingAccessCodes(pilgrims)
+            _isBusy.value = false
+            res.onSuccess { count ->
+                _statusMessage.value = if (count > 0) {
+                    "تم توليد رموز تحقق من ٦ أرقام لـ ${QafilahTime.toArabicDigits(count)} حاج"
+                } else {
+                    "جميع الحجاج يملكون رموز تحقق جاهزة من ٦ أرقام"
+                }
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "تعذر توليد الرموز المفقودة."
+            }
+        }
     }
 
     fun unlinkPilgrimDevice(pilgrim: Pilgrim) = runAction("تم فصل الهاتف المرتبط بالحاج") {
@@ -335,14 +369,66 @@ class QafilahViewModel(
         dose: String,
         times: List<String>,
         notes: String,
-        active: Boolean
+        active: Boolean,
+        stockItemId: String = "",
+        unitsPerDose: Long = 1L
     ) = runAction(if (existing == null) "تمت إضافة الدواء" else "تم تحديث الدواء") {
-        repo.saveMedication(existing, pilgrimId, name, dose, times, notes, active)
+        repo.saveMedication(existing, pilgrimId, name, dose, times, notes, active, stockItemId, unitsPerDose)
     }
 
     fun deleteMedication(med: Medication) = runAction("تم حذف الدواء") {
         repo.deleteMedication(med)
     }
+
+    fun saveInventoryItem(
+        existing: MedicationInventoryItem?,
+        name: String,
+        category: String,
+        strength: String,
+        unit: String,
+        quantity: Long,
+        lowThreshold: Long,
+        expiryDate: String,
+        notes: String
+    ) = runAction(if (existing == null) "تمت إضافة الصنف الدوائي للصيدلية" else "تم تحديث مخزون الدواء") {
+        repo.saveInventoryItem(existing, name, category, strength, unit, quantity, lowThreshold, expiryDate, notes)
+    }
+
+    fun adjustInventoryQuantity(item: MedicationInventoryItem, delta: Long) =
+        runAction(if (delta >= 0) "تمت زيادة الرصيد بالمخزون" else "تم تعديل الرصيد بالمخزون") {
+            repo.adjustInventoryQuantity(item, delta)
+        }
+
+    fun deleteInventoryItem(item: MedicationInventoryItem) = runAction("تم حذف الصنف من الصيدلية") {
+        repo.deleteInventoryItem(item)
+    }
+
+    fun dispenseMedication(
+        stockItem: MedicationInventoryItem,
+        pilgrim: Pilgrim,
+        quantity: Long,
+        reason: String
+    ) = runAction("تم صرف «${stockItem.name}» للحاج ${pilgrim.fullName} وتحديث المخزون") {
+        repo.dispenseMedication(stockItem, pilgrim, quantity, reason)
+    }
+
+    fun dispenseCustomMedication(
+        pilgrim: Pilgrim,
+        medicationName: String,
+        quantity: Long,
+        unit: String,
+        reason: String
+    ) = runAction("تم تسجيل صرف «$medicationName» للحاج ${pilgrim.fullName}") {
+        repo.dispenseCustomMedication(pilgrim, medicationName, quantity, unit, reason)
+    }
+
+    fun deleteDispenseLog(log: MedicationDispenseLog, restoreToStock: Boolean) =
+        runAction(
+            if (restoreToStock && log.stockItemId.isNotBlank()) "تم حذف السجل وإرجاع الكمية لمخزون الصيدلية"
+            else "تم حذف سجل الصرف"
+        ) {
+            repo.deleteDispenseLog(log, restoreToStock)
+        }
 
     fun confirmDose(
         supervisorUid: String,
@@ -423,6 +509,223 @@ class QafilahViewModel(
 
     fun leavePilgrimMode() = runAction("تم الخروج من وضع الحاج") {
         repo.leavePilgrimMode()
+    }
+
+    fun saveRitualStep(stepKey: String, completed: Boolean, notes: String) =
+        runAction(if (completed) "تم تسجيل إنجاز المنسك" else "تم تحديث متابعة المنسك") {
+            repo.saveRitualStep(stepKey, completed, notes)
+        }
+
+    fun assignPilgrimGroup(pilgrimId: String, groupId: String) =
+        runAction("تم نقل الحاج إلى المجموعة المحددة") {
+            repo.assignPilgrimGroup(pilgrimId, groupId)
+        }
+
+    fun updatePilgrimHealthStatus(
+        pilgrim: Pilgrim,
+        newStatus: String,
+        groupName: String = ""
+    ) = runAction(
+        if (newStatus == "needs_care") "تم تحويل الحالة إلى رعاية خاصة وإطلاق نداء طوارئ فوري"
+        else "تم تحديث الحالة الصحية وإصدار تنبيه فوري للمتابعة"
+    ) {
+        repo.updatePilgrimHealthStatus(pilgrim, newStatus, groupName)
+    }
+
+    fun triggerHealthEmergency(
+        pilgrim: Pilgrim,
+        reason: String,
+        groupName: String = ""
+    ) = runAction("تم إطلاق نداء طوارئ صحي عاجل للمتابعة الفورية") {
+        repo.triggerSupervisorHealthEmergency(pilgrim, reason, groupName)
+    }
+
+    fun sendPilgrimEmergencyDistress(
+        supervisorUid: String,
+        pilgrim: Pilgrim,
+        groupName: String,
+        reason: String,
+        onSent: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repo.sendPilgrimEmergencyDistress(supervisorUid, pilgrim, groupName, reason)
+            _isBusy.value = false
+            res.onSuccess {
+                _statusMessage.value = "تم إرسال نداء الطوارئ الفوري إلى المشرف — ابقَ في مكانك"
+                onSent()
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "تعذر إرسال نداء الطوارئ، اتصل بالمشرف هاتفياً فوراً."
+            }
+        }
+    }
+
+    fun updatePilgrimDelayStatus(
+        pilgrim: Pilgrim,
+        delayed: Boolean,
+        groupName: String = "",
+        note: String = ""
+    ) = runAction(
+        if (delayed) "تم تسجيل تأخر الحاج عن المجموعة وإصدار تنبيه فوري"
+        else "تم تحديث حالة الحاج إلى منتظم مع المجموعة"
+    ) {
+        repo.updatePilgrimDelayStatus(pilgrim, delayed, groupName, note)
+    }
+
+    fun updatePilgrimLocation(
+        pilgrim: Pilgrim,
+        zone: MashaaerZone,
+        latitude: Double = zone.centerLat,
+        longitude: Double = zone.centerLng,
+        note: String = "",
+        source: String = "manual"
+    ) = runAction("تم تحديث موقع ${pilgrim.fullName} إلى ${zone.shortLabel}") {
+        repo.updatePilgrimLocation(
+            supervisorUid = currentUserId,
+            pilgrimId = pilgrim.id,
+            zone = zone,
+            latitude = latitude,
+            longitude = longitude,
+            note = note,
+            source = source
+        )
+    }
+
+    fun updateGroupLocation(
+        groupId: String,
+        groupName: String,
+        zone: MashaaerZone,
+        latitude: Double = zone.centerLat,
+        longitude: Double = zone.centerLng,
+        note: String = "",
+        syncGroupMembers: Boolean = true
+    ) = runAction("تم تحديث موقع $groupName في ${zone.shortLabel}") {
+        repo.updateGroupLocation(
+            groupId = groupId,
+            zone = zone,
+            latitude = latitude,
+            longitude = longitude,
+            note = note,
+            syncGroupMembers = syncGroupMembers
+        )
+    }
+
+    fun shareLinkedPilgrimLocation(
+        supervisorUid: String,
+        pilgrimId: String,
+        zone: MashaaerZone,
+        latitude: Double,
+        longitude: Double,
+        note: String,
+        source: String
+    ) = runAction("تم تحديث موقعك على الخريطة عند ${zone.shortLabel}") {
+        repo.updatePilgrimLocation(
+            supervisorUid = supervisorUid,
+            pilgrimId = pilgrimId,
+            zone = zone,
+            latitude = latitude,
+            longitude = longitude,
+            note = note,
+            source = source
+        )
+    }
+
+    fun resolveSupervisorAlert(alertId: String, resolved: Boolean = true) =
+        runAction(if (resolved) "تم إغلاق التنبيه" else "تمت إعادة فتح التنبيه") {
+            repo.resolveSupervisorAlert(alertId, resolved)
+        }
+
+    fun resolveAllSupervisorAlerts(alertIds: List<String>) =
+        runAction("تمت معالجة جميع التنبيهات المفتوحة") {
+            repo.resolveAllSupervisorAlerts(alertIds)
+        }
+
+    fun saveSupplyItem(
+        existing: SupplyItem?,
+        name: String,
+        category: String,
+        specs: String,
+        unitLabel: String,
+        quantity: Long,
+        ownerScope: String,
+        pilgrimId: String,
+        pilgrimName: String,
+        storageLocation: String,
+        status: String = "active",
+        source: String = "manual",
+        notes: String = ""
+    ) = runAction(if (existing == null) "تم حفظ الصنف في العهدة والمخزن" else "تم تحديث بيانات الصنف") {
+        repo.saveSupplyItem(
+            existing = existing,
+            name = name,
+            category = category,
+            specs = specs,
+            unitLabel = unitLabel,
+            quantity = quantity,
+            ownerScope = ownerScope,
+            pilgrimId = pilgrimId,
+            pilgrimName = pilgrimName,
+            storageLocation = storageLocation,
+            status = status,
+            source = source,
+            notes = notes
+        )
+    }
+
+    fun adjustSupplyQuantity(item: SupplyItem, delta: Long) =
+        runAction(if (delta >= 0) "تمت زيادة الكمية" else "تم تعديل الكمية") {
+            repo.adjustSupplyQuantity(item, delta)
+        }
+
+    fun toggleSupplyArchiveStatus(item: SupplyItem) =
+        runAction(if (item.isArchived) "تمت استعادة الصنف للمخزن النشط" else "تم نقل الصنف إلى الأرشيف") {
+            repo.toggleSupplyArchiveStatus(item)
+        }
+
+    fun deleteSupplyItem(item: SupplyItem) =
+        runAction("تم حذف الصنف من العهدة") {
+            repo.deleteSupplyItem(item)
+        }
+
+    fun deleteAiCaptureArchive(archive: AiCaptureArchive) =
+        runAction("تم حذف سجل الأرشيف") {
+            repo.deleteAiCaptureArchive(archive)
+        }
+
+    fun commitAiCaptureDistribution(
+        captureMode: String,
+        title: String,
+        summary: String,
+        transcript: String,
+        items: List<AiDetectedItem>,
+        archiveOnly: Boolean,
+        workspace: SupervisorWorkspace,
+        onCompleted: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repo.distributeAiCaptureResults(
+                captureMode = captureMode,
+                title = title,
+                summary = summary,
+                transcript = transcript,
+                items = items,
+                archiveOnly = archiveOnly,
+                pilgrims = workspace.pilgrims,
+                existingInventory = workspace.medInventory
+            )
+            _isBusy.value = false
+            res.onSuccess { count ->
+                _statusMessage.value = if (archiveOnly) {
+                    "تم حفظ السجل (${QafilahTime.toArabicDigits(count)} صنف) في الأرشيف فقط"
+                } else {
+                    "تم تفكيك وتوزيع ${QafilahTime.toArabicDigits(count)} صنف في أقسامها وأرشفتها بنجاح"
+                }
+                onCompleted(count)
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "تعذر حفظ وتوزيع نتائج التحليل الذكي."
+            }
+        }
     }
 
     companion object {

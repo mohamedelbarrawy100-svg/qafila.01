@@ -41,10 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.FieldVoiceMicButton
+import com.example.core.appendSpokenText
 import com.example.model.MovementKind
 import com.example.model.QafilahTime
 import com.example.model.SupervisorWorkspace
 import com.example.ui.components.QafilahCard
+import com.example.ui.components.ReportExportIconButton
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.StatusBadge
 
@@ -65,7 +68,9 @@ fun TripScreen(
     ) -> Unit,
     onGeneratePlan: (arafahDate: String, hotelName: String) -> Unit,
     onAddMovement: (title: String, kind: String, day: String, timeLabel: String, place: String, groupId: String, notes: String) -> Unit,
-    onDeleteMovement: (moveId: String) -> Unit
+    onDeleteMovement: (moveId: String) -> Unit,
+    onExportTripReport: () -> Unit = {},
+    onVoiceError: (String) -> Unit = {}
 ) {
     val camp = workspace.campaign
     var title by remember(camp.id, camp.title) { mutableStateOf(camp.title) }
@@ -91,7 +96,17 @@ fun TripScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text("الرحلة وخطة المناسك", style = MaterialTheme.typography.headlineMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("الرحلة وخطة المناسك", style = MaterialTheme.typography.headlineMedium)
+                    ReportExportIconButton(
+                        onClick = onExportTripReport,
+                        testTagName = "trip_report_button"
+                    )
+                }
             }
 
             // Campaign settings card
@@ -159,6 +174,13 @@ fun TripScreen(
                         value = notes,
                         onValueChange = { notes = it },
                         label = { Text("ملاحظات عامة للبعثة") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> notes = appendSpokenText(notes, spoken) },
+                                onError = onVoiceError,
+                                testTagName = "trip_notes_voice_button"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(10.dp))
@@ -272,7 +294,7 @@ fun TripScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(72.dp)) }
         }
     }
 
@@ -294,6 +316,12 @@ fun TripScreen(
                         value = mvTitle,
                         onValueChange = { mvTitle = it },
                         label = { Text("عنوان التحرك *") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> mvTitle = appendSpokenText(mvTitle, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -326,6 +354,12 @@ fun TripScreen(
                         value = mvPlace,
                         onValueChange = { mvPlace = it },
                         label = { Text("المكان") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> mvPlace = appendSpokenText(mvPlace, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -333,6 +367,12 @@ fun TripScreen(
                         value = mvNotes,
                         onValueChange = { mvNotes = it },
                         label = { Text("ملاحظات") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> mvNotes = appendSpokenText(mvNotes, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

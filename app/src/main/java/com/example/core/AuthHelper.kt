@@ -131,3 +131,26 @@ fun signOut(
         }
     }
 }
+
+fun switchGoogleAccount(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onSwitched: () -> Unit,
+    onError: (String) -> Unit,
+    onCancelled: () -> Unit = {}
+) {
+    scope.launch {
+        runCatching {
+            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+        }
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = onSwitched,
+            onAuthError = onError,
+            scope = scope,
+            onAuthCancelled = onCancelled
+        )
+    }
+}

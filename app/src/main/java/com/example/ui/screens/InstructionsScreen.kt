@@ -42,10 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.FieldVoiceMicButton
+import com.example.core.VoiceInputButton
+import com.example.core.appendSpokenText
 import com.example.model.QafilahTime
+import com.example.model.ReportType
 import com.example.model.SupervisorWorkspace
 import com.example.model.TargetType
 import com.example.ui.components.QafilahCard
+import com.example.ui.components.ReportExportIconButton
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.SubScreenTopBar
@@ -62,7 +67,9 @@ fun InstructionsScreen(
     onClearInitialDraft: () -> Unit,
     onPolishWithAi: (topicPrompt: String, targetLabel: String, urgent: Boolean, onReady: (String) -> Unit) -> Unit,
     onSendInstruction: (body: String, targetType: String, targetId: String, urgent: Boolean) -> Unit,
-    onDeleteInstruction: (String) -> Unit
+    onDeleteInstruction: (String) -> Unit,
+    onOpenReport: (ReportType) -> Unit,
+    onToast: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
@@ -90,8 +97,14 @@ fun InstructionsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenTopBar(
             title = "التعليمات والتنبيهات",
-            subtitle = "إرسال إشعارات لجميع الحجاج أو لمجموعة أو حاج محدد",
-            onBack = onBack
+            subtitle = "إملاء صوتي وصياغة ذكية وإرسال فوري",
+            onBack = onBack,
+            actions = {
+                ReportExportIconButton(
+                    onClick = { onOpenReport(ReportType.INSTRUCTIONS) },
+                    testTagName = "instructions_report_button"
+                )
+            }
         )
 
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -104,7 +117,20 @@ fun InstructionsScreen(
             ) {
                 item {
                     QafilahCard {
-                        Text("إرسال تعليمات جديدة", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("إرسال تعليمات جديدة", style = MaterialTheme.typography.titleMedium)
+                            VoiceInputButton(
+                                onTextResult = { spoken ->
+                                    body = if (body.isBlank()) spoken else "${body.trim()} $spoken"
+                                },
+                                onError = onToast,
+                                testTagName = "instruction_voice_button"
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TargetType.entries.forEach { t ->
@@ -151,7 +177,14 @@ fun InstructionsScreen(
                         OutlinedTextField(
                             value = body,
                             onValueChange = { body = it },
-                            label = { Text("نص الرسالة أو الفكرة لصياغتها بالمساعد الذكي") },
+                            label = { Text("نص الرسالة أو الفكرة (اكتب أو استخدم الميكروفون)") },
+                            trailingIcon = {
+                                FieldVoiceMicButton(
+                                    onAppendText = { spoken -> body = appendSpokenText(body, spoken) },
+                                    onError = onToast,
+                                    testTagName = "instruction_field_voice_button"
+                                )
+                            },
                             minLines = 3,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -281,6 +314,7 @@ fun InstructionsScreen(
                         }
                     }
                 }
+                item { Spacer(Modifier.height(72.dp)) }
             }
         }
     }

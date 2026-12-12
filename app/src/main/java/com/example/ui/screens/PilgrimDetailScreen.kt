@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,23 +19,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.LocalPharmacy
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,25 +66,37 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.FieldVoiceMicButton
+import com.example.core.QrCodeCanvas
+import com.example.core.appendSpokenText
 import com.example.model.HealthStatus
 import com.example.model.Medication
+import com.example.model.MedicationInventoryItem
 import com.example.model.Pilgrim
 import com.example.model.QafilahCopy
 import com.example.model.QafilahTime
+import com.example.model.ReportType
 import com.example.model.SupervisorWorkspace
+import com.example.model.SupplyCategory
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.LocalHospital
 import com.example.ui.components.ConfirmDangerDialog
 import com.example.ui.components.DoseSlotCard
 import com.example.ui.components.QafilahCard
 import com.example.ui.components.QrPlateDialog
+import com.example.ui.components.ReportExportIconButton
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.SubScreenTopBar
+import com.example.ui.components.TriggerHealthEmergencyDialog
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.dialPhone
 import com.example.ui.components.shareText
 import com.example.ui.theme.QafilahTheme
 import com.example.viewmodel.AiTaskState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PilgrimDetailScreen(
     pilgrimId: String,
@@ -84,10 +110,20 @@ fun PilgrimDetailScreen(
     onUnlinkDevice: (Pilgrim) -> Unit,
     onKeepDemo: (String) -> Unit,
     onDeletePilgrim: (Pilgrim) -> Unit,
-    onSaveMedication: (existing: Medication?, pilgrimId: String, name: String, dose: String, times: List<String>, notes: String, active: Boolean) -> Unit,
+    onUpdateHealthStatus: (Pilgrim, String) -> Unit = { _, _ -> },
+    onUpdateDelayStatus: (Pilgrim, Boolean, String) -> Unit = { _, _, _ -> },
+    onTriggerEmergency: (Pilgrim, String) -> Unit = { _, _ -> },
+    onSaveMedication: (existing: Medication?, pilgrimId: String, name: String, dose: String, times: List<String>, notes: String, active: Boolean, stockItemId: String, unitsPerDose: Long) -> Unit,
     onDeleteMedication: (Medication) -> Unit,
+    onDispenseFromStock: (stockItem: MedicationInventoryItem, pilgrim: Pilgrim, quantity: Long, reason: String) -> Unit = { _, _, _, _ -> },
+    onDispenseCustom: (pilgrim: Pilgrim, medicationName: String, quantity: Long, unit: String, reason: String) -> Unit = { _, _, _, _, _ -> },
+    onOpenPharmacy: () -> Unit = {},
+    onOpenAiCaptureForPilgrim: (String) -> Unit = {},
+    onOpenSuppliesArchive: () -> Unit = {},
+    onOpenOnMap: (String) -> Unit = {},
     onConfirmDose: (pilgrimId: String, linkedUserId: String, medId: String, timeLabel: String) -> Unit,
     onUndoDose: (logId: String) -> Unit,
+    onOpenReport: (ReportType, String) -> Unit,
     onToast: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -123,10 +159,19 @@ fun PilgrimDetailScreen(
         )
     }
 
+    val pilgrimDispenses = remember(workspace.dispenseLogs, pilgrimId) {
+        workspace.dispenseLogs.filter { it.pilgrimId == pilgrimId }
+    }
+    val pilgrimSupplies = remember(workspace.supplyItems, pilgrimId) {
+        workspace.supplyItems.filter { it.pilgrimId == pilgrimId && !it.isArchived }
+    }
+
     var showQr by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var editingMed by remember { mutableStateOf<Medication?>(null) }
     var showMedEditor by remember { mutableStateOf(false) }
+    var showDispenseDialog by remember { mutableStateOf(false) }
+    var showTriggerEmergency by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenTopBar(
@@ -134,11 +179,15 @@ fun PilgrimDetailScreen(
             subtitle = "${pilgrim.refCode} • ${group?.name ?: "بدون مجموعة"}",
             onBack = onBack,
             actions = {
+                ReportExportIconButton(
+                    onClick = { onOpenReport(ReportType.PILGRIM, pilgrim.id) },
+                    testTagName = "pilgrim_report_button"
+                )
                 IconButton(
                     onClick = { onOpenPhonePreview(pilgrim.id) },
                     modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(Icons.Default.PhoneAndroid, contentDescription = "معاينة شاشة الحاج")
+                    Icon(Icons.Default.PhoneAndroid, contentDescription = "معاينة شاشة الحاج", modifier = Modifier.size(18.dp))
                 }
                 IconButton(
                     onClick = { onEditPilgrim(pilgrim.id) },
@@ -146,7 +195,7 @@ fun PilgrimDetailScreen(
                         .size(48.dp)
                         .testTag("edit_pilgrim_button")
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = "تعديل البيانات")
+                    Icon(Icons.Default.Edit, contentDescription = "تعديل البيانات", modifier = Modifier.size(18.dp))
                 }
             }
         )
@@ -186,6 +235,31 @@ fun PilgrimDetailScreen(
                                 Text("QR")
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onOpenAiCaptureForPilgrim(pilgrim.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pilgrim_ai_capture_button")
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("فحص أدوية أو متعلقات الحاج بالعدسة والصوت AI")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val currentZone = pilgrim.effectiveZone(group)
+                        OutlinedButton(
+                            onClick = { onOpenOnMap(pilgrim.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pilgrim_open_map_button")
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("الموقع على خريطة المشاعر: ${currentZone.shortLabel}")
+                        }
                         if (pilgrim.demo) {
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(
@@ -198,6 +272,121 @@ fun PilgrimDetailScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("تثبيت هذا الحاج ضمن القافلة الحقيقية")
                             }
+                        }
+                    }
+                }
+
+                // 1-Tap Field Health & Group Delay Controls Card
+                item {
+                    val isDelayed = pilgrim.delayStatus == "delayed"
+                    var delayNote by remember(pilgrim.id, pilgrim.delayNote) { mutableStateOf(pilgrim.delayNote) }
+                    QafilahCard(
+                        borderColor = if (isDelayed) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.HealthAndSafety,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("التحكم الفوري بالحالة الصحية والتأخر", style = MaterialTheme.typography.titleMedium)
+                            }
+                            StatusBadge(
+                                label = pilgrim.delayEnum.arabicLabel,
+                                containerColor = if (isDelayed) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    QafilahTheme.extraColors.successContainer
+                                },
+                                contentColor = if (isDelayed) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    QafilahTheme.extraColors.onSuccess
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HealthStatus.entries.forEach { st ->
+                                val selected = pilgrim.healthEnum == st
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        if (!selected) {
+                                            onUpdateHealthStatus(pilgrim, st.wireValue)
+                                        }
+                                    },
+                                    label = { Text(st.arabicLabel) },
+                                    modifier = Modifier.testTag("quick_health_${st.wireValue}")
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showTriggerEmergency = true },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pilgrim_trigger_emergency_button")
+                        ) {
+                            Icon(Icons.Default.LocalHospital, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("إطلاق نداء طوارئ صحي عاجل")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = delayNote,
+                            onValueChange = { delayNote = it },
+                            label = { Text("سبب التأخر أو موقع الحاج (اختياري)") },
+                            trailingIcon = {
+                                FieldVoiceMicButton(
+                                    onAppendText = { spoken -> delayNote = appendSpokenText(delayNote, spoken) },
+                                    onError = onToast,
+                                    testTagName = "pilgrim_delay_note_voice"
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pilgrim_delay_note_input")
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { onUpdateDelayStatus(pilgrim, !isDelayed, delayNote) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isDelayed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pilgrim_toggle_delay_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDelayed) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isDelayed) "تأكيد الانتظام مع المجموعة" else "تسجيل تأخر وإرسال تنبيه فوري")
                         }
                     }
                 }
@@ -217,7 +406,12 @@ fun PilgrimDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text("ملخص المساعد الذكي للحاج", style = MaterialTheme.typography.titleMedium)
                             }
                             TextButton(
@@ -253,7 +447,7 @@ fun PilgrimDetailScreen(
                     }
                 }
 
-                // Access Code & Device Link Card
+                // Access Code & Instant QR Device Link Card
                 item {
                     QafilahCard {
                         Row(
@@ -261,20 +455,40 @@ fun PilgrimDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("رمز دخول الحاج", style = MaterialTheme.typography.titleMedium)
+                            Text("الربط الفوري بهاتف الحاج", style = MaterialTheme.typography.titleMedium)
                             StatusBadge(
                                 label = if (pilgrim.linkedUserId.isNotBlank()) "جهاز مربوط" else "غير مربوط بعد",
                                 containerColor = if (pilgrim.linkedUserId.isNotBlank()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = if (pilgrim.linkedUserId.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = QafilahCopy.spacedCode(pilgrim.accessCode),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (pilgrim.accessCode.isNotBlank()) {
+                                QrCodeCanvas(
+                                    payload = "QAFILAH_JOIN:${pilgrim.accessCode}",
+                                    modifier = Modifier.size(108.dp),
+                                    description = "رمز QR لربط هاتف الحاج"
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = QafilahCopy.spacedCode(pilgrim.accessCode),
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    "يمسح الحاج رمز QR من شاشة «ربط هاتف الحاج» أو يدخل الأرقام الستة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -297,7 +511,7 @@ fun PilgrimDetailScreen(
                                         السلام عليكم ${QafilahCopy.greetingName(pilgrim.fullName, pilgrim.gender)}
                                         تم تجهيز بطاقتك في تطبيق قافلة لحملة «${workspace.campaign.title}».
                                         رمز الدخول الخاص بك: ${pilgrim.accessCode}
-                                        افتح التطبيق واختر «أنا حاج» ثم أدخل الرمز.
+                                        افتح التطبيق واختر «أنا حاج» ثم امسح QR أو أدخل الرمز.
                                     """.trimIndent()
                                     shareText(context, msg, "دعوة حاج لتطبيق قافلة")
                                 },
@@ -400,16 +614,26 @@ fun PilgrimDetailScreen(
                     SectionHeaderRow(
                         title = "الأدوية وجرعات اليوم",
                         trailing = {
-                            OutlinedButton(
-                                onClick = {
-                                    editingMed = null
-                                    showMedEditor = true
-                                },
-                                modifier = Modifier.testTag("add_medication_button")
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("إضافة دواء")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { showDispenseDialog = true },
+                                    modifier = Modifier.testTag("pilgrim_dispense_med_button")
+                                ) {
+                                    Icon(Icons.Default.LocalPharmacy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("صرف")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        editingMed = null
+                                        showMedEditor = true
+                                    },
+                                    modifier = Modifier.testTag("add_medication_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("إضافة")
+                                }
                             }
                         }
                     )
@@ -455,13 +679,13 @@ fun PilgrimDetailScreen(
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "تعديل الدواء")
+                                        Icon(Icons.Default.Edit, contentDescription = "تعديل الدواء", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onDeleteMedication(med) },
                                         modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "حذف الدواء", tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف الدواء", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -482,6 +706,150 @@ fun PilgrimDetailScreen(
                     }
                 }
 
+                // Pharmacy Dispensing History for this Pilgrim
+                if (pilgrimDispenses.isNotEmpty()) {
+                    item {
+                        SectionHeaderRow(
+                            title = "الأدوية المصروفة للحاج (${QafilahTime.toArabicDigits(pilgrimDispenses.size)})",
+                            trailing = {
+                                TextButton(onClick = onOpenPharmacy) {
+                                    Text("الصيدلية")
+                                }
+                            }
+                        )
+                    }
+                    items(pilgrimDispenses.take(10), key = { "pdisp_${it.id}" }) { log ->
+                        QafilahCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Medication,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(log.medicationName, style = MaterialTheme.typography.titleSmall)
+                                        val meta = buildList {
+                                            if (log.day.isNotBlank()) add(QafilahTime.formatArabicShortDate(log.day))
+                                            if (log.reason.isNotBlank()) add(log.reason)
+                                        }.joinToString(" • ")
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                meta,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                StatusBadge(
+                                    label = "${QafilahTime.toArabicDigits(log.quantityDispensed.toInt())} ${log.unitEnum.arabicLabel}",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Pilgrim Belongings & Custody Section
+                item {
+                    SectionHeaderRow(
+                        title = "متعلقات وعهدة الحاج (${QafilahTime.toArabicDigits(pilgrimSupplies.size)})",
+                        trailing = {
+                            TextButton(onClick = onOpenSuppliesArchive) {
+                                Text("سجل العهدة")
+                            }
+                        }
+                    )
+                }
+                if (pilgrimSupplies.isEmpty()) {
+                    item {
+                        QafilahCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "لا توجد متعلقات أو أجهزة مسجلة لهذا الحاج بعد",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "يمكنك تصوير الحقيبة أو البطاقة أو تسجيل ملاحظة صوتية لتفكيكها وتوزيعها تلقائياً.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = { onOpenAiCaptureForPilgrim(pilgrim.id) },
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("فحص AI")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(pilgrimSupplies, key = { "supply_${it.id}" }) { item ->
+                        QafilahCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Inventory2,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(item.name, style = MaterialTheme.typography.titleSmall)
+                                        val catLabel = SupplyCategory.fromWire(item.category).arabicLabel
+                                        val details = buildList {
+                                            add(catLabel)
+                                            if (item.specs.isNotBlank()) add(item.specs)
+                                            if (item.storageLocation.isNotBlank()) add(item.storageLocation)
+                                        }.joinToString(" • ")
+                                        if (details.isNotBlank()) {
+                                            Text(
+                                                details,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                StatusBadge(
+                                    label = "${QafilahTime.toArabicDigits(item.quantity.toInt())} ${item.unitLabel.ifBlank { "قطعة" }}",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Delete Pilgrim Button
                 item {
                     Spacer(Modifier.height(6.dp))
@@ -496,7 +864,7 @@ fun PilgrimDetailScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("حذف ملف الحاج نهائياً")
                     }
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(72.dp))
                 }
             }
         }
@@ -529,11 +897,54 @@ fun PilgrimDetailScreen(
     if (showMedEditor) {
         MedEditorDialog(
             existing = editingMed,
+            inventory = workspace.medInventory,
             onDismiss = { showMedEditor = false },
-            onSave = { name, dose, times, notes, active ->
+            onSave = { name, dose, times, notes, active, stockItemId ->
                 showMedEditor = false
-                onSaveMedication(editingMed, pilgrim.id, name, dose, times, notes, active)
+                onSaveMedication(
+                    editingMed,
+                    pilgrim.id,
+                    name,
+                    dose,
+                    times,
+                    notes,
+                    active,
+                    stockItemId,
+                    editingMed?.unitsPerDose ?: 1L
+                )
             }
+        )
+    }
+
+    if (showDispenseDialog) {
+        DispenseMedicationDialog(
+            pilgrims = listOf(pilgrim),
+            inventory = workspace.medInventory,
+            preselectedStock = null,
+            preselectedPilgrim = pilgrim,
+            onDismiss = { showDispenseDialog = false },
+            onToast = onToast,
+            onDispenseStock = { stockItem, p, qty, reason ->
+                showDispenseDialog = false
+                onDispenseFromStock(stockItem, p, qty, reason)
+            },
+            onDispenseCustom = { p, medName, qty, unit, reason ->
+                showDispenseDialog = false
+                onDispenseCustom(p, medName, qty, unit, reason)
+            }
+        )
+    }
+
+    if (showTriggerEmergency) {
+        TriggerHealthEmergencyDialog(
+            pilgrims = listOf(pilgrim),
+            fixedPilgrim = pilgrim,
+            onDismiss = { showTriggerEmergency = false },
+            onConfirm = { p, reason ->
+                showTriggerEmergency = false
+                onTriggerEmergency(p, reason)
+            },
+            onVoiceError = onToast
         )
     }
 }
@@ -555,14 +966,16 @@ private fun InfoLine(label: String, value: String) {
 @Composable
 private fun MedEditorDialog(
     existing: Medication?,
+    inventory: List<MedicationInventoryItem>,
     onDismiss: () -> Unit,
-    onSave: (name: String, dose: String, times: List<String>, notes: String, active: Boolean) -> Unit
+    onSave: (name: String, dose: String, times: List<String>, notes: String, active: Boolean, stockItemId: String) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var dose by remember { mutableStateOf(existing?.dose ?: "") }
     var timesCsv by remember { mutableStateOf(existing?.times?.joinToString(", ") ?: "08:00, 20:00") }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var active by remember { mutableStateOf(existing?.active ?: true) }
+    var selectedStockId by remember { mutableStateOf(existing?.stockItemId ?: "") }
 
     val parsedTimes = QafilahTime.parseTimesList(timesCsv)
 
@@ -571,6 +984,36 @@ private fun MedEditorDialog(
         title = { Text(if (existing == null) "إضافة دواء" else "تعديل الدواء") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (inventory.isNotEmpty()) {
+                    Text("ربط بصنف من الصيدلية (اختياري):", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedStockId.isBlank(),
+                            onClick = { selectedStockId = "" },
+                            label = { Text("دواء خاص بالحاج") }
+                        )
+                        inventory.forEach { st ->
+                            FilterChip(
+                                selected = selectedStockId == st.id,
+                                onClick = {
+                                    selectedStockId = st.id
+                                    if (name.isBlank()) {
+                                        name = if (st.strength.isNotBlank()) "${st.name} ${st.strength}" else st.name
+                                    }
+                                    if (dose.isBlank()) {
+                                        dose = "${st.unitEnum.arabicLabel} واحد"
+                                    }
+                                },
+                                label = { Text(st.name) }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -611,7 +1054,7 @@ private fun MedEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, dose, parsedTimes, notes, active) },
+                onClick = { onSave(name, dose, parsedTimes, notes, active, selectedStockId) },
                 enabled = name.isNotBlank() && parsedTimes.isNotEmpty()
             ) {
                 Text("حفظ")

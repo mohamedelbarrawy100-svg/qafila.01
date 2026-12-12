@@ -5,23 +5,38 @@ import com.example.R
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
 import com.example.model.AccessCode
+import com.example.model.AiCaptureArchive
+import com.example.model.AiDetectedItem
+import com.example.model.AiRoutingDestination
 import com.example.model.Campaign
 import com.example.model.DoseLog
 import com.example.model.Group
+import com.example.model.HealthStatus
 import com.example.model.InboxInstruction
 import com.example.model.InboxMed
 import com.example.model.InboxMovement
 import com.example.model.Instruction
 import com.example.model.InstructionRead
+import com.example.model.MashaaerZone
+import com.example.model.MedCategory
+import com.example.model.MedUnit
 import com.example.model.Medication
+import com.example.model.MedicationDispenseLog
+import com.example.model.MedicationInventoryItem
 import com.example.model.Movement
+import com.example.model.OwnerScope
 import com.example.model.PhoneBundle
 import com.example.model.Pilgrim
 import com.example.model.PilgrimInbox
 import com.example.model.PilgrimLink
 import com.example.model.QafilahCopy
 import com.example.model.QafilahTime
+import com.example.model.RitualStepProgress
+import com.example.model.SupervisorAlert
 import com.example.model.SupervisorWorkspace
+import com.example.model.SupplyCategory
+import com.example.model.SupplyItem
+import com.example.model.SupplyStatus
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -61,11 +76,17 @@ class QafilahRepository(
     private fun groupsCol(supUid: String) = campaignRef(supUid).collection("groups")
     private fun pilgrimsCol(supUid: String) = campaignRef(supUid).collection("pilgrims")
     private fun medsCol(supUid: String) = campaignRef(supUid).collection("medications")
+    private fun medInventoryCol(supUid: String) = campaignRef(supUid).collection("medInventory")
+    private fun dispenseLogsCol(supUid: String) = campaignRef(supUid).collection("dispenseLogs")
     private fun doseLogsCol(supUid: String) = campaignRef(supUid).collection("doseLogs")
     private fun movementsCol(supUid: String) = campaignRef(supUid).collection("movements")
     private fun instructionsCol(supUid: String) = campaignRef(supUid).collection("instructions")
     private fun readsCol(supUid: String) = campaignRef(supUid).collection("instructionReads")
     private fun inboxesCol(supUid: String) = campaignRef(supUid).collection("pilgrimInboxes")
+    private fun ritualStepsCol(supUid: String) = campaignRef(supUid).collection("ritualSteps")
+    private fun alertsCol(supUid: String) = campaignRef(supUid).collection("alerts")
+    private fun supplyItemsCol(supUid: String) = campaignRef(supUid).collection("supplyItems")
+    private fun aiCaptureArchivesCol(supUid: String) = campaignRef(supUid).collection("aiCaptureArchives")
     private fun accessCodesCol() = db.collection("accessCodes")
     private fun pilgrimLinksCol() = db.collection("pilgrimLinks")
 
@@ -159,19 +180,91 @@ class QafilahRepository(
             .map { it.toObjects(InstructionRead::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
             .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/instructionReads")
 
+        val ritualFlow = ritualStepsCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { it.toObjects(RitualStepProgress::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/ritualSteps")
+
+        val medInventoryFlow = medInventoryCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { snap ->
+                snap.toObjects(MedicationInventoryItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(
+                        compareBy<MedicationInventoryItem>(
+                            { if (it.isOutOfStock) 0 else if (it.isLowStock) 1 else 2 },
+                            { it.name }
+                        )
+                    )
+            }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/medInventory")
+
+        val dispenseLogsFlow = dispenseLogsCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { snap ->
+                snap.toObjects(MedicationDispenseLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.dispensedAt?.seconds ?: 0L }
+            }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/dispenseLogs")
+
+        val alertsFlow = alertsCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { snap ->
+                snap.toObjects(SupervisorAlert::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(
+                        compareBy<SupervisorAlert> { it.resolved }
+                            .thenByDescending { it.createdAt?.seconds ?: 0L }
+                    )
+            }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/alerts")
+
+        val supplyItemsFlow = supplyItemsCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { snap ->
+                snap.toObjects(SupplyItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(
+                        compareBy<SupplyItem> { it.isArchived }
+                            .thenBy { it.ownerScope }
+                            .thenByDescending { it.updatedAt?.seconds ?: 0L }
+                    )
+            }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/supplyItems")
+
+        val aiCaptureArchivesFlow = aiCaptureArchivesCol(supUid)
+            .snapshots(MetadataChanges.EXCLUDE)
+            .map { snap ->
+                snap.toObjects(AiCaptureArchive::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .handleListenerError(supUid, OperationType.LIST, "campaigns/$supUid/aiCaptureArchives")
+
         val baseFlow = combine(campaignFlow, groupsFlow, pilgrimsFlow, medsFlow) { c, g, p, m ->
             SupervisorWorkspace(campaign = c, groups = g, pilgrims = p, medications = m)
         }
-        val activityFlow = combine(logsFlow, movesFlow, instrFlow, readsFlow) { l, mv, ins, r ->
-            QuadActivity(l, mv, ins, r)
+        val activityFlow = combine(logsFlow, movesFlow, instrFlow, readsFlow, ritualFlow) { l, mv, ins, r, rit ->
+            QuadActivity(l, mv, ins, r, rit)
+        }
+        val pharmacyAndSuppliesFlow = combine(
+            medInventoryFlow,
+            dispenseLogsFlow,
+            alertsFlow,
+            supplyItemsFlow,
+            aiCaptureArchivesFlow
+        ) { inv, disp, alerts, supplies, archives ->
+            SupplyAndPharmacyBundle(inv, disp, alerts, supplies, archives)
         }
         emitAll(
-            combine(baseFlow, activityFlow) { base, act ->
+            combine(baseFlow, activityFlow, pharmacyAndSuppliesFlow) { base, act, extra ->
                 base.copy(
+                    medInventory = extra.inv,
+                    dispenseLogs = extra.disp,
                     doseLogs = act.logs,
                     movements = act.moves,
                     instructions = act.instructions,
-                    instructionReads = act.reads
+                    instructionReads = act.reads,
+                    ritualSteps = act.rituals,
+                    alerts = extra.alerts,
+                    supplyItems = extra.supplies,
+                    aiCaptureArchives = extra.archives
                 )
             }
         )
@@ -181,7 +274,16 @@ class QafilahRepository(
         val logs: List<DoseLog>,
         val moves: List<Movement>,
         val instructions: List<Instruction>,
-        val reads: List<InstructionRead>
+        val reads: List<InstructionRead>,
+        val rituals: List<RitualStepProgress>
+    )
+
+    private data class SupplyAndPharmacyBundle(
+        val inv: List<MedicationInventoryItem>,
+        val disp: List<MedicationDispenseLog>,
+        val alerts: List<SupervisorAlert>,
+        val supplies: List<SupplyItem>,
+        val archives: List<AiCaptureArchive>
     )
 
     fun observePilgrimPhoneBundle(
@@ -530,6 +632,8 @@ class QafilahRepository(
                         "egyptContactName" to egyptContactName.trim().take(80),
                         "egyptContactPhone" to egyptContactPhone.trim().take(30),
                         "healthStatus" to validHealth,
+                        "delayStatus" to "on_time",
+                        "delayNote" to "",
                         "conditions" to conditions.trim().take(500),
                         "habits" to habits.trim().take(500),
                         "commitments" to commitments.trim().take(500),
@@ -581,6 +685,30 @@ class QafilahRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+                if (existing.healthStatus != validHealth) {
+                    val prevLabel = HealthStatus.fromWire(existing.healthStatus).arabicLabel
+                    val newLabel = HealthStatus.fromWire(validHealth).arabicLabel
+                    val groupName = if (groupId.isNotBlank()) {
+                        groupsCol(uid).document(groupId).get().await().getString("name").orEmpty()
+                    } else ""
+                    val deterioratedToCare = validHealth == "needs_care"
+                    val escalatedToChronic = existing.healthStatus == "healthy" && validHealth == "chronic"
+                    val condNote = if (conditions.trim().isNotBlank()) " — الحالات: ${conditions.trim().take(120)}" else ""
+                    writeAlertInternal(
+                        uid = uid,
+                        alertType = if (deterioratedToCare) "health_emergency" else "health_change",
+                        pilgrimId = existing.id,
+                        pilgrimName = cleanName,
+                        roomNo = roomNo.trim().take(20),
+                        groupId = groupId.trim().take(128),
+                        groupName = groupName.take(40),
+                        title = if (deterioratedToCare) "نداء طوارئ صحي: $cleanName" else "تغيّر الحالة الصحية: $cleanName",
+                        message = "تغيّرت حالة الحاج $cleanName من «$prevLabel» إلى «$newLabel»" +
+                            (if (roomNo.isNotBlank()) " — غرفة $roomNo" else "") +
+                            condNote,
+                        severity = if (deterioratedToCare || escalatedToChronic) "high" else "medium"
+                    )
+                }
                 syncPilgrimInboxes(uid, onlyPilgrimIds = setOf(existing.id))
                 Result.success(existing.id)
             }
@@ -631,6 +759,55 @@ class QafilahRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun ensureMissingAccessCodes(pilgrims: List<Pilgrim>): Result<Int> {
+        var path = "campaigns/pilgrims"
+        return try {
+            val uid = requireUserId()
+            val missing = pilgrims.filter { it.accessCode.length != 6 || !it.accessCode.all(Char::isDigit) }
+            if (missing.isEmpty()) return Result.success(0)
+
+            var generated = 0
+            val updatedIds = mutableSetOf<String>()
+            for (chunk in missing.chunked(20)) {
+                val batch = db.batch()
+                for (pilgrim in chunk) {
+                    val newCode = allocateUniqueAccessCode()
+                    val pRef = pilgrimsCol(uid).document(pilgrim.id)
+                    path = pRef.path
+                    batch.update(
+                        pRef,
+                        mapOf(
+                            "accessCode" to newCode,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.set(
+                        accessCodesCol().document(newCode),
+                        mapOf(
+                            "supervisorUid" to uid,
+                            "pilgrimId" to pilgrim.id,
+                            "linkedUserId" to pilgrim.linkedUserId,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    updatedIds.add(pilgrim.id)
+                    generated++
+                }
+                batch.commit().await()
+            }
+            if (updatedIds.isNotEmpty()) {
+                syncPilgrimInboxes(uid, onlyPilgrimIds = updatedIds)
+            }
+            Result.success(generated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -688,12 +865,18 @@ class QafilahRepository(
             val uid = requireUserId()
             val meds = medsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
             val logs = doseLogsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
+            val dispenses = dispenseLogsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
             val reads = readsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
+            val alerts = alertsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
+            val supplies = supplyItemsCol(uid).whereEqualTo("pilgrimId", pilgrim.id).get().await()
 
             val batch = db.batch()
             meds.documents.forEach { batch.delete(it.reference) }
             logs.documents.forEach { batch.delete(it.reference) }
+            dispenses.documents.forEach { batch.delete(it.reference) }
             reads.documents.forEach { batch.delete(it.reference) }
+            alerts.documents.forEach { batch.delete(it.reference) }
+            supplies.documents.forEach { batch.delete(it.reference) }
             batch.delete(inboxesCol(uid).document(pilgrim.id))
             if (pilgrim.accessCode.isNotBlank()) {
                 batch.delete(accessCodesCol().document(pilgrim.accessCode))
@@ -721,7 +904,9 @@ class QafilahRepository(
         dose: String,
         times: List<String>,
         notes: String,
-        active: Boolean
+        active: Boolean,
+        stockItemId: String = "",
+        unitsPerDose: Long = 1L
     ): Result<Unit> {
         var path = "campaigns/medications"
         return try {
@@ -730,6 +915,8 @@ class QafilahRepository(
             require(cleanName.isNotBlank()) { "يرجى كتابة اسم الدواء." }
             val cleanTimes = times.mapNotNull { QafilahTime.normalizeTimeLabel(it) }.distinct().sorted().take(12)
             require(cleanTimes.isNotEmpty()) { "يرجى تحديد موعد واحد على الأقل (مثل 08:00)." }
+            val cleanStockId = stockItemId.trim().take(128)
+            val cleanUnitsPerDose = unitsPerDose.coerceIn(1L, 100L)
 
             if (existing == null) {
                 val ref = medsCol(uid).document()
@@ -743,6 +930,8 @@ class QafilahRepository(
                         "times" to cleanTimes,
                         "notes" to notes.trim().take(300),
                         "active" to active,
+                        "stockItemId" to cleanStockId,
+                        "unitsPerDose" to cleanUnitsPerDose,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -757,6 +946,8 @@ class QafilahRepository(
                         "times" to cleanTimes,
                         "notes" to notes.trim().take(300),
                         "active" to active,
+                        "stockItemId" to cleanStockId,
+                        "unitsPerDose" to cleanUnitsPerDose,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -786,6 +977,309 @@ class QafilahRepository(
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun saveInventoryItem(
+        existing: MedicationInventoryItem?,
+        name: String,
+        category: String,
+        strength: String,
+        unit: String,
+        quantity: Long,
+        lowThreshold: Long,
+        expiryDate: String,
+        notes: String
+    ): Result<Unit> {
+        var path = "campaigns/medInventory"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.isNotBlank()) { "يرجى كتابة اسم الصنف الدوائي." }
+            val validCategory = MedCategory.fromWire(category).wireValue
+            val validUnit = MedUnit.fromWire(unit).wireValue
+            val clampedQty = quantity.coerceIn(0L, 100000L)
+            val clampedThreshold = lowThreshold.coerceIn(0L, 10000L)
+            val cleanExpiry = if (expiryDate.trim().length == 10) expiryDate.trim() else ""
+
+            val itemId: String
+            if (existing == null) {
+                val ref = medInventoryCol(uid).document()
+                path = ref.path
+                itemId = ref.id
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to cleanName,
+                        "category" to validCategory,
+                        "strength" to strength.trim().take(40),
+                        "unit" to validUnit,
+                        "quantity" to clampedQty,
+                        "lowThreshold" to clampedThreshold,
+                        "expiryDate" to cleanExpiry,
+                        "notes" to notes.trim().take(400),
+                        "demo" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                if (clampedQty <= clampedThreshold) {
+                    emitLowStockAlert(uid, itemId, cleanName, clampedQty, MedUnit.fromWire(validUnit).arabicLabel)
+                }
+            } else {
+                val ref = medInventoryCol(uid).document(existing.id)
+                path = ref.path
+                itemId = existing.id
+                ref.update(
+                    mapOf(
+                        "name" to cleanName,
+                        "category" to validCategory,
+                        "strength" to strength.trim().take(40),
+                        "unit" to validUnit,
+                        "quantity" to clampedQty,
+                        "lowThreshold" to clampedThreshold,
+                        "expiryDate" to cleanExpiry,
+                        "notes" to notes.trim().take(400),
+                        "demo" to existing.demo,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                if (clampedQty <= clampedThreshold && (existing.quantity > existing.lowThreshold || clampedQty == 0L)) {
+                    emitLowStockAlert(uid, itemId, cleanName, clampedQty, MedUnit.fromWire(validUnit).arabicLabel)
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adjustInventoryQuantity(item: MedicationInventoryItem, delta: Long): Result<Unit> {
+        var path = "campaigns/medInventory/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = medInventoryCol(uid).document(item.id)
+            path = ref.path
+            val snap = ref.get().await()
+            val currentQty = snap.getLong("quantity") ?: item.quantity
+            val newQty = (currentQty + delta).coerceIn(0L, 100000L)
+            ref.update(
+                mapOf(
+                    "quantity" to newQty,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            if (delta < 0L && newQty <= item.lowThreshold) {
+                emitLowStockAlert(uid, item.id, item.name, newQty, item.unitEnum.arabicLabel)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteInventoryItem(item: MedicationInventoryItem): Result<Unit> {
+        var path = "campaigns/medInventory/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = medInventoryCol(uid).document(item.id)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun dispenseMedication(
+        stockItem: MedicationInventoryItem,
+        pilgrim: Pilgrim,
+        quantity: Long,
+        reason: String
+    ): Result<Unit> {
+        var path = "campaigns/medInventory/${stockItem.id}"
+        return try {
+            val uid = requireUserId()
+            require(quantity in 1L..10000L) { "يرجى تحديد كمية صرف صحيحة." }
+            val stockRef = medInventoryCol(uid).document(stockItem.id)
+            val snap = stockRef.get().await()
+            require(snap.exists()) { "الصنف الدوائي غير موجود في المخزون." }
+            val currentQty = snap.getLong("quantity") ?: stockItem.quantity
+            require(currentQty >= quantity) {
+                "الكمية المتاحة في الصيدلية (${QafilahTime.toArabicDigits(currentQty.toInt())}) لا تكفي لصرف ${QafilahTime.toArabicDigits(quantity.toInt())}."
+            }
+            val newQty = (currentQty - quantity).coerceIn(0L, 100000L)
+            val today = QafilahTime.todayRiyadh()
+            val logRef = dispenseLogsCol(uid).document()
+            path = logRef.path
+
+            val batch = db.batch()
+            batch.update(
+                stockRef,
+                mapOf(
+                    "quantity" to newQty,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                logRef,
+                mapOf(
+                    "userId" to uid,
+                    "stockItemId" to stockItem.id,
+                    "medicationName" to stockItem.name.trim().ifBlank { "دواء" }.take(80),
+                    "pilgrimId" to pilgrim.id,
+                    "pilgrimName" to pilgrim.fullName.trim().ifBlank { "حاج" }.take(80),
+                    "quantityDispensed" to quantity,
+                    "unit" to stockItem.unit.trim().ifBlank { "tablet" }.take(20),
+                    "reason" to reason.trim().take(300),
+                    "dispensedBy" to "supervisor",
+                    "day" to today,
+                    "demo" to false,
+                    "dispensedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (newQty <= stockItem.lowThreshold) {
+                val alertRef = alertsCol(uid).document()
+                val unitLabel = stockItem.unitEnum.arabicLabel
+                val isZero = newQty == 0L
+                batch.set(
+                    alertRef,
+                    mapOf(
+                        "userId" to uid,
+                        "alertType" to "low_stock",
+                        "pilgrimId" to stockItem.id,
+                        "pilgrimName" to "صيدلية القافلة",
+                        "roomNo" to "",
+                        "groupId" to "",
+                        "groupName" to "",
+                        "title" to if (isZero) "نفاد رصيد الدواء: ${stockItem.name}" else "انخفاض مخزون الدواء: ${stockItem.name}",
+                        "message" to if (isZero) {
+                            "نفد رصيد «${stockItem.name}» من صيدلية القافلة بعد آخر عملية صرف لـ ${pilgrim.fullName}."
+                        } else {
+                            "الرصيد المتبقي من «${stockItem.name}» هو ${QafilahTime.toArabicDigits(newQty.toInt())} $unitLabel (الحد الأدنى ${QafilahTime.toArabicDigits(stockItem.lowThreshold.toInt())})."
+                        },
+                        "severity" to if (isZero) "high" else "medium",
+                        "resolved" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun dispenseCustomMedication(
+        pilgrim: Pilgrim,
+        medicationName: String,
+        quantity: Long,
+        unit: String,
+        reason: String
+    ): Result<Unit> {
+        var path = "campaigns/dispenseLogs"
+        return try {
+            val uid = requireUserId()
+            val cleanName = medicationName.trim().take(80)
+            require(cleanName.isNotBlank()) { "يرجى كتابة اسم الدواء المصروف." }
+            val clampedQty = quantity.coerceIn(1L, 10000L)
+            val validUnit = MedUnit.fromWire(unit).wireValue
+            val ref = dispenseLogsCol(uid).document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "stockItemId" to "",
+                    "medicationName" to cleanName,
+                    "pilgrimId" to pilgrim.id,
+                    "pilgrimName" to pilgrim.fullName.trim().ifBlank { "حاج" }.take(80),
+                    "quantityDispensed" to clampedQty,
+                    "unit" to validUnit,
+                    "reason" to reason.trim().take(300),
+                    "dispensedBy" to "supervisor",
+                    "day" to QafilahTime.todayRiyadh(),
+                    "demo" to false,
+                    "dispensedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDispenseLog(log: MedicationDispenseLog, restoreToStock: Boolean): Result<Unit> {
+        var path = "campaigns/dispenseLogs/${log.id}"
+        return try {
+            val uid = requireUserId()
+            val logRef = dispenseLogsCol(uid).document(log.id)
+            path = logRef.path
+            val batch = db.batch()
+            if (restoreToStock && log.stockItemId.isNotBlank()) {
+                val stockSnap = medInventoryCol(uid).document(log.stockItemId).get().await()
+                if (stockSnap.exists()) {
+                    val currentQty = stockSnap.getLong("quantity") ?: 0L
+                    val restoredQty = (currentQty + log.quantityDispensed).coerceIn(0L, 100000L)
+                    batch.update(
+                        stockSnap.reference,
+                        mapOf(
+                            "quantity" to restoredQty,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.delete(logRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun emitLowStockAlert(
+        uid: String,
+        stockItemId: String,
+        medName: String,
+        remainingQty: Long,
+        unitLabel: String
+    ) {
+        val isZero = remainingQty <= 0L
+        writeAlertInternal(
+            uid = uid,
+            alertType = "low_stock",
+            pilgrimId = stockItemId,
+            pilgrimName = "صيدلية القافلة",
+            roomNo = "",
+            groupId = "",
+            groupName = "",
+            title = if (isZero) "نفاد رصيد الدواء: $medName" else "انخفاض مخزون الدواء: $medName",
+            message = if (isZero) {
+                "نفد رصيد «$medName» من صيدلية القافلة، يرجى إعادة التوريد."
+            } else {
+                "الكمية المتبقية من «$medName» هي ${QafilahTime.toArabicDigits(remainingQty.toInt())} $unitLabel."
+            },
+            severity = if (isZero) "high" else "medium"
+        )
     }
 
     suspend fun confirmDose(
@@ -1122,30 +1616,58 @@ class QafilahRepository(
             val today = QafilahTime.todayRiyadh()
             val hotel = campaignRef(uid).get().await().getString("hotelName").orEmpty().ifBlank { "فندق أجياد مكة" }
 
-            // Update group Umrah schedules if empty
+            // Update group Umrah schedules & realistic Mashaaer zones
+            val demoGroupZones = listOf(
+                Triple(MashaaerZone.MINA, "مربع ١٤ — طريق الملك فهد", 0L),
+                Triple(MashaaerZone.HARAM, "بوابة الملك عبد العزيز", 1L),
+                Triple(MashaaerZone.JAMARAT, "الدور الأرضي — مدخل منى", 2L),
+                Triple(MashaaerZone.ARAFAT, "جوار مسجد نمرة — مربع ٧", 3L)
+            )
+            val nowMs = System.currentTimeMillis()
             val batch = db.batch()
             groups.forEachIndexed { idx, g ->
+                val (z, zNote, _) = demoGroupZones.getOrElse(idx) { Triple(MashaaerZone.HOTEL, "لوبي $hotel", idx.toLong()) }
+                val groupUpdate = mutableMapOf<String, Any>(
+                    "locationZone" to z.wireValue,
+                    "latitude" to z.centerLat,
+                    "longitude" to z.centerLng,
+                    "locationNote" to zNote,
+                    "locationUpdatedAtMillis" to nowMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
                 if (g.umrahDate.isBlank()) {
                     val umrahDay = QafilahTime.addDays(today, (idx / 2).toLong())
                     val umrahTime = if (idx % 2 == 0) "08:30" else "21:00"
-                    batch.update(
-                        groupsCol(uid).document(g.id),
-                        mapOf(
-                            "umrahDate" to umrahDay,
-                            "umrahTime" to umrahTime,
-                            "meetingPoint" to "لوبي $hotel",
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
+                    groupUpdate["umrahDate"] = umrahDay
+                    groupUpdate["umrahTime"] = umrahTime
+                    groupUpdate["meetingPoint"] = "لوبي $hotel"
                 }
+                batch.update(groupsCol(uid).document(g.id), groupUpdate)
             }
 
+            val seededPilgrims = mutableListOf<Pair<String, String>>()
+            val demoPilgrimZones = listOf(
+                MashaaerZone.MINA to "مخيم ١٤ — خيمة ٢",
+                MashaaerZone.MINA to "العيادة الميدانية بمنى",
+                MashaaerZone.HARAM to "صحن المطاف — الدور الأرضي",
+                MashaaerZone.HARAM to "المسعى — الصفا",
+                MashaaerZone.JAMARAT to "ساحة الجمرات الغربية",
+                MashaaerZone.MUZDALIFAH to "محطة المشعر الحرام",
+                MashaaerZone.ARAFAT to "مخيم ٧ — صعيد عرفات",
+                MashaaerZone.ARAFAT to "قرب جبل الرحمة",
+                MashaaerZone.HOTEL to "غرفة الاستراحة بالفندق",
+                MashaaerZone.MINA to "طريق المشاة — منى"
+            )
             QafilahCopy.DEMO_PILGRIMS.forEachIndexed { idx, seed ->
                 val pRef = pilgrimsCol(uid).document()
                 path = pRef.path
+                seededPilgrims.add(pRef.id to seed.fullName)
                 val code = allocateUniqueAccessCode()
                 val refCode = "Q-%03d".format(startCount + idx + 1)
                 val gid = groups.getOrNull(seed.groupIndex)?.id.orEmpty()
+                val (pZone, pLocNote) = demoPilgrimZones.getOrElse(idx) { MashaaerZone.HOTEL to "" }
+                val latOffset = ((idx % 3) - 1) * 0.0022
+                val lngOffset = (((idx + 1) % 3) - 1) * 0.0026
                 batch.set(
                     pRef,
                     mapOf(
@@ -1168,11 +1690,19 @@ class QafilahRepository(
                         "egyptContactName" to seed.egyptContactName,
                         "egyptContactPhone" to seed.egyptContactPhone,
                         "healthStatus" to seed.healthStatus,
+                        "delayStatus" to if (idx == 4) "delayed" else "on_time",
+                        "delayNote" to if (idx == 4) "متوقف قرب جسر الجمرات للاستراحة" else "",
                         "conditions" to seed.conditions,
                         "habits" to seed.habits,
                         "commitments" to seed.commitments,
                         "groupId" to gid,
                         "notes" to seed.notes,
+                        "locationZone" to pZone.wireValue,
+                        "latitude" to (pZone.centerLat + latOffset),
+                        "longitude" to (pZone.centerLng + lngOffset),
+                        "locationNote" to pLocNote,
+                        "locationSource" to if (idx % 2 == 0) "gps" else "manual",
+                        "locationUpdatedAtMillis" to (nowMs - idx * 90_000L),
                         "demo" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -1205,6 +1735,70 @@ class QafilahRepository(
                         )
                     )
                 }
+            }
+
+            // Demo pharmacy stock & sample dispenses
+            val seededStocks = mutableListOf<Pair<String, QafilahCopy.DemoStockSeed>>()
+            QafilahCopy.DEMO_PHARMACY_STOCK.forEach { stockSeed ->
+                val sRef = medInventoryCol(uid).document()
+                seededStocks.add(sRef.id to stockSeed)
+                batch.set(
+                    sRef,
+                    mapOf(
+                        "userId" to uid,
+                        "name" to stockSeed.name,
+                        "category" to stockSeed.category,
+                        "strength" to stockSeed.strength,
+                        "unit" to stockSeed.unit,
+                        "quantity" to stockSeed.quantity,
+                        "lowThreshold" to stockSeed.lowThreshold,
+                        "expiryDate" to "",
+                        "notes" to stockSeed.notes,
+                        "demo" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            if (seededPilgrims.size >= 2 && seededStocks.size >= 6) {
+                val (p1Id, p1Name) = seededPilgrims[0]
+                val (s1Id, s1Seed) = seededStocks[2] // بنادول إكسترا
+                batch.set(
+                    dispenseLogsCol(uid).document(),
+                    mapOf(
+                        "userId" to uid,
+                        "stockItemId" to s1Id,
+                        "medicationName" to s1Seed.name,
+                        "pilgrimId" to p1Id,
+                        "pilgrimName" to p1Name,
+                        "quantityDispensed" to 1L,
+                        "unit" to s1Seed.unit,
+                        "reason" to "صرف مسكن للصداع بعد الوصول",
+                        "dispensedBy" to "supervisor",
+                        "day" to today,
+                        "demo" to true,
+                        "dispensedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val (p2Id, p2Name) = seededPilgrims[1]
+                val (s2Id, s2Seed) = seededStocks[5] // محلول معالجة الجفاف
+                batch.set(
+                    dispenseLogsCol(uid).document(),
+                    mapOf(
+                        "userId" to uid,
+                        "stockItemId" to s2Id,
+                        "medicationName" to s2Seed.name,
+                        "pilgrimId" to p2Id,
+                        "pilgrimName" to p2Name,
+                        "quantityDispensed" to 2L,
+                        "unit" to s2Seed.unit,
+                        "reason" to "وقاية من الإجهاد الحراري",
+                        "dispensedBy" to "supervisor",
+                        "day" to today,
+                        "demo" to true,
+                        "dispensedAt" to FieldValue.serverTimestamp()
+                    )
+                )
             }
 
             // Demo movements for today & tomorrow
@@ -1275,25 +1869,33 @@ class QafilahRepository(
                 .toObjects(Pilgrim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             val demoMoves = movementsCol(uid).whereEqualTo("demo", true).get().await()
             val demoInstr = instructionsCol(uid).whereEqualTo("demo", true).get().await()
+            val demoStocks = medInventoryCol(uid).whereEqualTo("demo", true).get().await()
+            val demoDispenses = dispenseLogsCol(uid).whereEqualTo("demo", true).get().await()
 
             val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
             demoMoves.documents.forEach { refsToDelete.add(it.reference) }
             demoInstr.documents.forEach { refsToDelete.add(it.reference) }
+            demoStocks.documents.forEach { refsToDelete.add(it.reference) }
+            demoDispenses.documents.forEach { refsToDelete.add(it.reference) }
 
             for (p in demoPilgrims) {
                 val meds = medsCol(uid).whereEqualTo("pilgrimId", p.id).get().await()
                 val logs = doseLogsCol(uid).whereEqualTo("pilgrimId", p.id).get().await()
+                val dispenses = dispenseLogsCol(uid).whereEqualTo("pilgrimId", p.id).get().await()
                 val reads = readsCol(uid).whereEqualTo("pilgrimId", p.id).get().await()
+                val alerts = alertsCol(uid).whereEqualTo("pilgrimId", p.id).get().await()
                 meds.documents.forEach { refsToDelete.add(it.reference) }
                 logs.documents.forEach { refsToDelete.add(it.reference) }
+                dispenses.documents.forEach { refsToDelete.add(it.reference) }
                 reads.documents.forEach { refsToDelete.add(it.reference) }
+                alerts.documents.forEach { refsToDelete.add(it.reference) }
                 refsToDelete.add(inboxesCol(uid).document(p.id))
                 if (p.accessCode.isNotBlank()) refsToDelete.add(accessCodesCol().document(p.accessCode))
                 if (p.linkedUserId.isNotBlank()) refsToDelete.add(pilgrimLinksCol().document(p.linkedUserId))
                 refsToDelete.add(pilgrimsCol(uid).document(p.id))
             }
 
-            refsToDelete.chunked(380).forEach { chunk ->
+            refsToDelete.distinctBy { it.path }.chunked(380).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it) }
                 batch.commit().await()
@@ -1400,6 +2002,905 @@ class QafilahRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "campaigns/$supUid/pilgrimInboxes")
+        }
+    }
+
+    suspend fun saveRitualStep(stepKey: String, completed: Boolean, notes: String): Result<Unit> {
+        var path = "campaigns/ritualSteps/$stepKey"
+        return try {
+            val uid = requireUserId()
+            val ref = ritualStepsCol(uid).document(stepKey)
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "stepKey" to stepKey,
+                    "completed" to completed,
+                    "notes" to notes.trim().take(600),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun assignPilgrimGroup(pilgrimId: String, groupId: String): Result<Unit> {
+        var path = "campaigns/pilgrims/$pilgrimId"
+        return try {
+            val uid = requireUserId()
+            val ref = pilgrimsCol(uid).document(pilgrimId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "groupId" to groupId.trim().take(128),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            syncPilgrimInboxes(uid, onlyPilgrimIds = setOf(pilgrimId))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun writeAlertInternal(
+        uid: String,
+        alertType: String,
+        pilgrimId: String,
+        pilgrimName: String,
+        roomNo: String,
+        groupId: String,
+        groupName: String,
+        title: String,
+        message: String,
+        severity: String
+    ) {
+        val alertRef = alertsCol(uid).document()
+        val validType = when (alertType) {
+            "group_delay", "health_change", "health_emergency", "low_stock" -> alertType
+            else -> "health_change"
+        }
+        alertRef.set(
+            mapOf(
+                "userId" to uid,
+                "alertType" to validType,
+                "pilgrimId" to pilgrimId,
+                "pilgrimName" to pilgrimName.trim().ifBlank { "حاج" }.take(80),
+                "roomNo" to roomNo.trim().take(20),
+                "groupId" to groupId.trim().take(128),
+                "groupName" to groupName.trim().take(40),
+                "title" to title.trim().ifBlank { "تنبيه متابعة" }.take(100),
+                "message" to message.trim().ifBlank { "يرجى متابعة حالة الحاج" }.take(400),
+                "severity" to if (severity == "medium") "medium" else "high",
+                "resolved" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun updatePilgrimHealthStatus(
+        pilgrim: Pilgrim,
+        newStatus: String,
+        groupName: String = ""
+    ): Result<Unit> {
+        val validHealth = if (newStatus in listOf("healthy", "chronic", "needs_care")) newStatus else "healthy"
+        if (pilgrim.healthStatus == validHealth) return Result.success(Unit)
+        var path = "campaigns/pilgrims/${pilgrim.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = pilgrimsCol(uid).document(pilgrim.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "healthStatus" to validHealth,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val prevLabel = HealthStatus.fromWire(pilgrim.healthStatus).arabicLabel
+            val newLabel = HealthStatus.fromWire(validHealth).arabicLabel
+            val deterioratedToCare = validHealth == "needs_care"
+            val escalatedToChronic = pilgrim.healthStatus == "healthy" && validHealth == "chronic"
+            val condNote = if (pilgrim.conditions.isNotBlank()) " — الحالات: ${pilgrim.conditions.take(120)}" else ""
+            writeAlertInternal(
+                uid = uid,
+                alertType = if (deterioratedToCare) "health_emergency" else "health_change",
+                pilgrimId = pilgrim.id,
+                pilgrimName = pilgrim.fullName,
+                roomNo = pilgrim.roomNo,
+                groupId = pilgrim.groupId,
+                groupName = groupName,
+                title = if (deterioratedToCare) "نداء طوارئ صحي: ${pilgrim.fullName}" else "تغيّر الحالة الصحية: ${pilgrim.fullName}",
+                message = "تغيّرت الحالة الصحية للحاج ${pilgrim.fullName} من «$prevLabel» إلى «$newLabel»" +
+                    (if (pilgrim.roomNo.isNotBlank()) " (غرفة ${pilgrim.roomNo})" else "") +
+                    condNote,
+                severity = if (deterioratedToCare || escalatedToChronic) "high" else "medium"
+            )
+            syncPilgrimInboxes(uid, onlyPilgrimIds = setOf(pilgrim.id))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun triggerSupervisorHealthEmergency(
+        pilgrim: Pilgrim,
+        reason: String,
+        groupName: String = ""
+    ): Result<Unit> {
+        var path = "campaigns/alerts"
+        return try {
+            val uid = requireUserId()
+            val cleanReason = reason.trim().ifBlank { "تدهور مفاجئ في الحالة الصحية ويحتاج تدخلاً فورياً" }.take(240)
+            if (pilgrim.healthStatus != "needs_care") {
+                val pRef = pilgrimsCol(uid).document(pilgrim.id)
+                path = pRef.path
+                pRef.update(
+                    mapOf(
+                        "healthStatus" to "needs_care",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val condNote = if (pilgrim.conditions.isNotBlank()) " • أمراض مزمنة: ${pilgrim.conditions.take(100)}" else ""
+            val roomNote = if (pilgrim.roomNo.isNotBlank()) " • غرفة ${pilgrim.roomNo}" else ""
+            writeAlertInternal(
+                uid = uid,
+                alertType = "health_emergency",
+                pilgrimId = pilgrim.id,
+                pilgrimName = pilgrim.fullName,
+                roomNo = pilgrim.roomNo,
+                groupId = pilgrim.groupId,
+                groupName = groupName,
+                title = "نداء طوارئ صحي عاجل: ${pilgrim.fullName}",
+                message = "$cleanReason$roomNote$condNote".take(400),
+                severity = "high"
+            )
+            syncPilgrimInboxes(uid, onlyPilgrimIds = setOf(pilgrim.id))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendPilgrimEmergencyDistress(
+        supervisorUid: String,
+        pilgrim: Pilgrim,
+        groupName: String,
+        symptomReason: String
+    ): Result<Unit> {
+        var path = "campaigns/$supervisorUid/alerts"
+        return try {
+            requireUserId()
+            val cleanSymptom = symptomReason.trim().ifBlank { "استغاثة صحية فورية — أحتاج مساعدة المشرف الآن" }.take(240)
+            val alertRef = alertsCol(supervisorUid).document()
+            val pilgrimRef = pilgrimsCol(supervisorUid).document(pilgrim.id)
+            path = alertRef.path
+
+            val roomText = if (pilgrim.roomNo.isNotBlank()) " — غرفة ${pilgrim.roomNo}" else ""
+            val condText = if (pilgrim.conditions.isNotBlank()) " (حالات: ${pilgrim.conditions.take(100)})" else ""
+
+            val batch = db.batch()
+            batch.set(
+                alertRef,
+                mapOf(
+                    "userId" to supervisorUid,
+                    "alertType" to "health_emergency",
+                    "pilgrimId" to pilgrim.id,
+                    "pilgrimName" to pilgrim.fullName.trim().ifBlank { "حاج" }.take(80),
+                    "roomNo" to pilgrim.roomNo.trim().take(20),
+                    "groupId" to pilgrim.groupId.trim().take(128),
+                    "groupName" to groupName.trim().take(40),
+                    "title" to "نداء استغاثة من الحاج: ${pilgrim.fullName}".take(100),
+                    "message" to "$cleanSymptom$roomText$condText".take(400),
+                    "severity" to "high",
+                    "resolved" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                pilgrimRef,
+                mapOf(
+                    "healthStatus" to "needs_care",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePilgrimDelayStatus(
+        pilgrim: Pilgrim,
+        delayed: Boolean,
+        groupName: String = "",
+        note: String = ""
+    ): Result<Unit> {
+        var path = "campaigns/pilgrims/${pilgrim.id}"
+        return try {
+            val uid = requireUserId()
+            val cleanNote = note.trim().take(300)
+            val wireDelay = if (delayed) "delayed" else "on_time"
+            val ref = pilgrimsCol(uid).document(pilgrim.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "delayStatus" to wireDelay,
+                    "delayNote" to if (delayed) cleanNote else "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            if (delayed) {
+                val grpText = if (groupName.isNotBlank()) " عن $groupName" else " عن المجموعة"
+                val noteText = if (cleanNote.isNotBlank()) " — $cleanNote" else ""
+                writeAlertInternal(
+                    uid = uid,
+                    alertType = "group_delay",
+                    pilgrimId = pilgrim.id,
+                    pilgrimName = pilgrim.fullName,
+                    roomNo = pilgrim.roomNo,
+                    groupId = pilgrim.groupId,
+                    groupName = groupName,
+                    title = "تأخر عن المجموعة: ${pilgrim.fullName}",
+                    message = "الحاج ${pilgrim.fullName} متأخر$grpText$noteText",
+                    severity = "high"
+                )
+            } else {
+                val openDelayAlerts = alertsCol(uid)
+                    .whereEqualTo("pilgrimId", pilgrim.id)
+                    .get()
+                    .await()
+                    .documents
+                    .filter { it.getString("alertType") == "group_delay" && it.getBoolean("resolved") != true }
+                if (openDelayAlerts.isNotEmpty()) {
+                    val batch = db.batch()
+                    openDelayAlerts.forEach { doc ->
+                        batch.update(
+                            doc.reference,
+                            mapOf("resolved" to true, "updatedAt" to FieldValue.serverTimestamp())
+                        )
+                    }
+                    batch.commit().await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePilgrimLocation(
+        supervisorUid: String,
+        pilgrimId: String,
+        zone: MashaaerZone,
+        latitude: Double,
+        longitude: Double,
+        note: String,
+        source: String = "manual"
+    ): Result<Unit> {
+        var path = "campaigns/$supervisorUid/pilgrims/$pilgrimId"
+        return try {
+            requireUserId()
+            val ref = pilgrimsCol(supervisorUid).document(pilgrimId)
+            path = ref.path
+            val validSource = if (source in listOf("manual", "gps", "group")) source else "manual"
+            val clampedLat = latitude.coerceIn(-90.0, 90.0)
+            val clampedLng = longitude.coerceIn(-180.0, 180.0)
+            ref.update(
+                mapOf(
+                    "locationZone" to zone.wireValue,
+                    "latitude" to clampedLat,
+                    "longitude" to clampedLng,
+                    "locationNote" to note.trim().take(200),
+                    "locationSource" to validSource,
+                    "locationUpdatedAtMillis" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateGroupLocation(
+        groupId: String,
+        zone: MashaaerZone,
+        latitude: Double,
+        longitude: Double,
+        note: String,
+        syncGroupMembers: Boolean = true
+    ): Result<Unit> {
+        var path = "campaigns/groups/$groupId"
+        return try {
+            val uid = requireUserId()
+            val nowMs = System.currentTimeMillis()
+            val cleanNote = note.trim().take(200)
+            val clampedLat = latitude.coerceIn(-90.0, 90.0)
+            val clampedLng = longitude.coerceIn(-180.0, 180.0)
+            val groupRef = groupsCol(uid).document(groupId)
+            path = groupRef.path
+
+            val batch = db.batch()
+            batch.update(
+                groupRef,
+                mapOf(
+                    "locationZone" to zone.wireValue,
+                    "latitude" to clampedLat,
+                    "longitude" to clampedLng,
+                    "locationNote" to cleanNote,
+                    "locationUpdatedAtMillis" to nowMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (syncGroupMembers) {
+                val members = pilgrimsCol(uid).whereEqualTo("groupId", groupId).get().await()
+                members.documents.forEach { doc ->
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "locationZone" to zone.wireValue,
+                            "latitude" to clampedLat,
+                            "longitude" to clampedLng,
+                            "locationNote" to cleanNote,
+                            "locationSource" to "group",
+                            "locationUpdatedAtMillis" to nowMs,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveSupervisorAlert(alertId: String, resolved: Boolean = true): Result<Unit> {
+        var path = "campaigns/alerts/$alertId"
+        return try {
+            val uid = requireUserId()
+            val ref = alertsCol(uid).document(alertId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "resolved" to resolved,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveAllSupervisorAlerts(alertIds: List<String>): Result<Unit> {
+        if (alertIds.isEmpty()) return Result.success(Unit)
+        var path = "campaigns/alerts"
+        return try {
+            val uid = requireUserId()
+            alertIds.chunked(300).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { alertId ->
+                    val ref = alertsCol(uid).document(alertId)
+                    path = ref.path
+                    batch.update(
+                        ref,
+                        mapOf("resolved" to true, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveSupplyItem(
+        existing: SupplyItem?,
+        name: String,
+        category: String,
+        specs: String,
+        unitLabel: String,
+        quantity: Long,
+        ownerScope: String,
+        pilgrimId: String,
+        pilgrimName: String,
+        storageLocation: String,
+        status: String = "active",
+        source: String = "manual",
+        notes: String = ""
+    ): Result<Unit> {
+        var path = "campaigns/supplyItems"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.isNotBlank()) { "يرجى كتابة اسم الصنف أو العهدة." }
+            val validCat = SupplyCategory.fromWire(category).wireValue
+            val validScope = if (ownerScope == "pilgrim" && pilgrimId.isNotBlank()) "pilgrim" else "supervisor"
+            val cleanPilgrimId = if (validScope == "pilgrim") pilgrimId.trim().take(128) else ""
+            val cleanPilgrimName = if (validScope == "pilgrim") pilgrimName.trim().take(80) else ""
+            val cleanUnit = unitLabel.trim().ifBlank { "قطعة" }.take(24)
+            val clampedQty = quantity.coerceIn(0L, 100000L)
+            val validStatus = if (status == "archived") "archived" else "active"
+            val validSource = if (source in listOf("manual", "ai_camera", "ai_voice")) source else "manual"
+
+            if (existing == null) {
+                val ref = supplyItemsCol(uid).document()
+                path = ref.path
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to cleanName,
+                        "category" to validCat,
+                        "specs" to specs.trim().take(120),
+                        "unitLabel" to cleanUnit,
+                        "quantity" to clampedQty,
+                        "ownerScope" to validScope,
+                        "pilgrimId" to cleanPilgrimId,
+                        "pilgrimName" to cleanPilgrimName,
+                        "storageLocation" to storageLocation.trim().take(80),
+                        "status" to validStatus,
+                        "source" to validSource,
+                        "notes" to notes.trim().take(400),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val ref = supplyItemsCol(uid).document(existing.id)
+                path = ref.path
+                ref.update(
+                    mapOf(
+                        "name" to cleanName,
+                        "category" to validCat,
+                        "specs" to specs.trim().take(120),
+                        "unitLabel" to cleanUnit,
+                        "quantity" to clampedQty,
+                        "ownerScope" to validScope,
+                        "pilgrimId" to cleanPilgrimId,
+                        "pilgrimName" to cleanPilgrimName,
+                        "storageLocation" to storageLocation.trim().take(80),
+                        "status" to validStatus,
+                        "notes" to notes.trim().take(400),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adjustSupplyQuantity(item: SupplyItem, delta: Long): Result<Unit> {
+        var path = "campaigns/supplyItems/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = supplyItemsCol(uid).document(item.id)
+            path = ref.path
+            val snap = ref.get().await()
+            val currentQty = snap.getLong("quantity") ?: item.quantity
+            val newQty = (currentQty + delta).coerceIn(0L, 100000L)
+            ref.update(
+                mapOf(
+                    "quantity" to newQty,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSupplyArchiveStatus(item: SupplyItem): Result<Unit> {
+        var path = "campaigns/supplyItems/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = supplyItemsCol(uid).document(item.id)
+            path = ref.path
+            val nextStatus = if (item.isArchived) SupplyStatus.ACTIVE.wireValue else SupplyStatus.ARCHIVED.wireValue
+            ref.update(
+                mapOf(
+                    "status" to nextStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSupplyItem(item: SupplyItem): Result<Unit> {
+        var path = "campaigns/supplyItems/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = supplyItemsCol(uid).document(item.id)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAiCaptureArchive(archive: AiCaptureArchive): Result<Unit> {
+        var path = "campaigns/aiCaptureArchives/${archive.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = aiCaptureArchivesCol(uid).document(archive.id)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun distributeAiCaptureResults(
+        captureMode: String,
+        title: String,
+        summary: String,
+        transcript: String,
+        items: List<AiDetectedItem>,
+        archiveOnly: Boolean,
+        pilgrims: List<Pilgrim>,
+        existingInventory: List<MedicationInventoryItem>
+    ): Result<Int> {
+        var path = "campaigns/aiCaptureArchives"
+        return try {
+            val uid = requireUserId()
+            val selectedItems = items.filter { it.selected && it.itemName.isNotBlank() }
+            require(selectedItems.isNotEmpty()) { "يرجى تحديد صنف واحد على الأقل للتوزيع أو الأرشفة." }
+
+            val validMode = if (captureMode == "audio") "audio" else "image"
+            val itemSource = if (validMode == "audio") "ai_voice" else "ai_camera"
+            val today = QafilahTime.todayRiyadh()
+            val pilgrimMap = pilgrims.associateBy { it.id }
+            val syncedPilgrimIds = mutableSetOf<String>()
+            var syncAllInboxes = false
+
+            val batch = db.batch()
+            val routedLabels = linkedSetOf<String>()
+            val invQuantityUpdates = mutableMapOf<String, Long>()
+            val existingInvByName = existingInventory.associateBy { it.name.trim().lowercase() }
+
+            if (!archiveOnly) {
+                for (item in selectedItems) {
+                    val cleanName = item.itemName.trim().take(80)
+                    val qty = item.quantity.coerceIn(1L, 10000L)
+                    val matchedPilgrim = item.matchedPilgrimId.takeIf { it.isNotBlank() }?.let { pilgrimMap[it] }
+                    val dest = if (
+                        matchedPilgrim == null &&
+                        item.destination in listOf(
+                            AiRoutingDestination.PILGRIM_MEDICATION,
+                            AiRoutingDestination.DISPENSE_TO_PILGRIM,
+                            AiRoutingDestination.PILGRIM_BELONGING_NOTE
+                        )
+                    ) {
+                        if (item.itemKind == "medication") AiRoutingDestination.PHARMACY_INVENTORY
+                        else AiRoutingDestination.SUPERVISOR_SUPPLY
+                    } else {
+                        item.destination
+                    }
+
+                    routedLabels.add(dest.arabicLabel)
+
+                    when (dest) {
+                        AiRoutingDestination.PHARMACY_INVENTORY -> {
+                            val existingMatch = existingInvByName[cleanName.lowercase()]
+                            if (existingMatch != null) {
+                                val baseQty = invQuantityUpdates[existingMatch.id] ?: existingMatch.quantity
+                                val updatedQty = (baseQty + qty).coerceIn(0L, 100000L)
+                                invQuantityUpdates[existingMatch.id] = updatedQty
+                                batch.update(
+                                    medInventoryCol(uid).document(existingMatch.id),
+                                    mapOf(
+                                        "quantity" to updatedQty,
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            } else {
+                                val invRef = medInventoryCol(uid).document()
+                                path = invRef.path
+                                val validCat = MedCategory.fromWire(item.category).wireValue
+                                val validUnit = MedUnit.fromWire(item.medUnit).wireValue
+                                batch.set(
+                                    invRef,
+                                    mapOf(
+                                        "userId" to uid,
+                                        "name" to cleanName,
+                                        "category" to validCat,
+                                        "strength" to item.specs.trim().take(40),
+                                        "unit" to validUnit,
+                                        "quantity" to qty,
+                                        "lowThreshold" to 5L,
+                                        "expiryDate" to (item.expiryDate.trim().takeIf { it.length == 10 }.orEmpty()),
+                                        "notes" to item.notes.trim().take(400),
+                                        "demo" to false,
+                                        "createdAt" to FieldValue.serverTimestamp(),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                        }
+
+                        AiRoutingDestination.PILGRIM_MEDICATION -> {
+                            val p = matchedPilgrim!!
+                            val medRef = medsCol(uid).document()
+                            path = medRef.path
+                            val cleanTimes = item.suggestedTimes
+                                .mapNotNull { QafilahTime.normalizeTimeLabel(it) }
+                                .distinct()
+                                .ifEmpty { listOf("08:00") }
+                                .take(12)
+                            batch.set(
+                                medRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "pilgrimId" to p.id,
+                                    "name" to cleanName,
+                                    "dose" to item.suggestedDose.trim().ifBlank {
+                                        item.specs.trim().ifBlank { "${QafilahTime.toArabicDigits(qty.toInt())} ${item.unitLabel}" }
+                                    }.take(40),
+                                    "times" to cleanTimes,
+                                    "notes" to item.notes.trim().take(300),
+                                    "active" to true,
+                                    "stockItemId" to "",
+                                    "unitsPerDose" to 1L,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            syncedPilgrimIds.add(p.id)
+                        }
+
+                        AiRoutingDestination.DISPENSE_TO_PILGRIM -> {
+                            val p = matchedPilgrim!!
+                            val existingMatch = existingInvByName[cleanName.lowercase()]
+                            val baseQty = existingMatch?.let { invQuantityUpdates[it.id] ?: it.quantity } ?: 0L
+                            val canDeductFromStock = existingMatch != null && baseQty >= qty
+                            if (canDeductFromStock && existingMatch != null) {
+                                val nextQty = (baseQty - qty).coerceIn(0L, 100000L)
+                                invQuantityUpdates[existingMatch.id] = nextQty
+                                batch.update(
+                                    medInventoryCol(uid).document(existingMatch.id),
+                                    mapOf(
+                                        "quantity" to nextQty,
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                            val logRef = dispenseLogsCol(uid).document()
+                            path = logRef.path
+                            batch.set(
+                                logRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "stockItemId" to if (canDeductFromStock && existingMatch != null) existingMatch.id else "",
+                                    "medicationName" to cleanName,
+                                    "pilgrimId" to p.id,
+                                    "pilgrimName" to p.fullName.trim().ifBlank { "حاج" }.take(80),
+                                    "quantityDispensed" to qty,
+                                    "unit" to MedUnit.fromWire(item.medUnit).wireValue,
+                                    "reason" to item.notes.trim().ifBlank { "صرف مباشر عبر التحليل الذكي" }.take(300),
+                                    "dispensedBy" to "supervisor",
+                                    "day" to today,
+                                    "demo" to false,
+                                    "dispensedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+
+                        AiRoutingDestination.SUPERVISOR_SUPPLY -> {
+                            val supRef = supplyItemsCol(uid).document()
+                            path = supRef.path
+                            batch.set(
+                                supRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "name" to cleanName,
+                                    "category" to SupplyCategory.fromWire(item.category).wireValue,
+                                    "specs" to item.specs.trim().take(120),
+                                    "unitLabel" to item.unitLabel.trim().ifBlank { "قطعة" }.take(24),
+                                    "quantity" to qty,
+                                    "ownerScope" to "supervisor",
+                                    "pilgrimId" to "",
+                                    "pilgrimName" to "",
+                                    "storageLocation" to item.storageLocation.trim().take(80),
+                                    "status" to "active",
+                                    "source" to itemSource,
+                                    "notes" to item.notes.trim().take(400),
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+
+                        AiRoutingDestination.PILGRIM_BELONGING_NOTE -> {
+                            val p = matchedPilgrim!!
+                            val supRef = supplyItemsCol(uid).document()
+                            path = supRef.path
+                            batch.set(
+                                supRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "name" to cleanName,
+                                    "category" to SupplyCategory.fromWire(
+                                        if (item.category == "other") "pilgrim_belonging" else item.category
+                                    ).wireValue,
+                                    "specs" to item.specs.trim().take(120),
+                                    "unitLabel" to item.unitLabel.trim().ifBlank { "قطعة" }.take(24),
+                                    "quantity" to qty,
+                                    "ownerScope" to "pilgrim",
+                                    "pilgrimId" to p.id,
+                                    "pilgrimName" to p.fullName.trim().take(80),
+                                    "storageLocation" to item.storageLocation.trim().ifBlank {
+                                        if (p.roomNo.isNotBlank()) "غرفة ${p.roomNo}" else ""
+                                    }.take(80),
+                                    "status" to "active",
+                                    "source" to itemSource,
+                                    "notes" to item.notes.trim().take(400),
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+
+                        AiRoutingDestination.SUPERVISOR_INSTRUCTION -> {
+                            val insRef = instructionsCol(uid).document()
+                            path = insRef.path
+                            val bodyText = buildString {
+                                append(cleanName)
+                                if (item.notes.isNotBlank()) {
+                                    append(" — ")
+                                    append(item.notes.trim())
+                                }
+                            }.take(800)
+                            batch.set(
+                                insRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "body" to bodyText,
+                                    "targetType" to if (matchedPilgrim != null) "pilgrim" else "all",
+                                    "targetId" to (matchedPilgrim?.id ?: ""),
+                                    "urgent" to false,
+                                    "demo" to false,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            if (matchedPilgrim != null) {
+                                syncedPilgrimIds.add(matchedPilgrim.id)
+                            } else {
+                                syncAllInboxes = true
+                            }
+                        }
+
+                        AiRoutingDestination.ARCHIVE_ONLY -> {
+                            // Captured directly inside the archive record below
+                        }
+                    }
+                }
+            } else {
+                routedLabels.add(AiRoutingDestination.ARCHIVE_ONLY.arabicLabel)
+            }
+
+            val scopeSet = selectedItems.map { item ->
+                if (item.matchedPilgrimId.isNotBlank() && item.ownerScope == OwnerScope.PILGRIM) "pilgrim" else "supervisor"
+            }.toSet()
+            val archiveScope = when {
+                scopeSet.size > 1 -> "mixed"
+                scopeSet.firstOrNull() == "pilgrim" -> "pilgrim"
+                else -> "supervisor"
+            }
+            val singlePilgrimIds = selectedItems.mapNotNull { it.matchedPilgrimId.takeIf { id -> id.isNotBlank() } }.distinct()
+            val archivePilgrim = if (singlePilgrimIds.size == 1 && archiveScope == "pilgrim") {
+                pilgrimMap[singlePilgrimIds.first()]
+            } else null
+
+            val totalUnits = selectedItems.sumOf { it.quantity }.coerceIn(0L, 100000L)
+            val itemsSummaryText = selectedItems.joinToString("\n") { item ->
+                val targetLabel = if (archiveOnly) AiRoutingDestination.ARCHIVE_ONLY.arabicLabel else item.destination.arabicLabel
+                val ownerTag = if (item.matchedPilgrimName.isNotBlank() && item.ownerScope == OwnerScope.PILGRIM) {
+                    " [${item.matchedPilgrimName}]"
+                } else {
+                    ""
+                }
+                "• ${item.itemName} (${QafilahTime.toArabicDigits(item.quantity.toInt())} ${item.unitLabel})$ownerTag ← $targetLabel"
+            }.take(2000)
+
+            val archiveRef = aiCaptureArchivesCol(uid).document()
+            path = archiveRef.path
+            batch.set(
+                archiveRef,
+                mapOf(
+                    "userId" to uid,
+                    "captureMode" to validMode,
+                    "title" to title.trim().ifBlank { "أرشيف تحليل ذكي" }.take(100),
+                    "summary" to summary.trim().take(800),
+                    "transcript" to transcript.trim().take(2000),
+                    "ownerScope" to archiveScope,
+                    "pilgrimId" to (archivePilgrim?.id ?: ""),
+                    "pilgrimName" to (archivePilgrim?.fullName?.take(80) ?: ""),
+                    "totalItems" to selectedItems.size.toLong().coerceIn(0L, 500L),
+                    "totalUnits" to totalUnits,
+                    "itemsSummary" to itemsSummaryText,
+                    "routedSections" to routedLabels.take(20),
+                    "archivedOnly" to archiveOnly,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            batch.commit().await()
+
+            if (syncAllInboxes) {
+                syncPilgrimInboxes(uid)
+            } else if (syncedPilgrimIds.isNotEmpty()) {
+                syncPilgrimInboxes(uid, onlyPilgrimIds = syncedPilgrimIds)
+            }
+
+            Result.success(selectedItems.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
         }
     }
 }

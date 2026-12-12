@@ -31,6 +31,11 @@
         "meetingPoint": { "type": "string" },
         "notes": { "type": "string" },
         "sortOrder": { "type": "integer" },
+        "locationZone": { "type": "string", "enum": ["hotel", "haram", "mina", "jamarat", "muzdalifah", "arafat", "madinah"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "locationNote": { "type": "string" },
+        "locationUpdatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -60,11 +65,19 @@
         "egyptContactName": { "type": "string" },
         "egyptContactPhone": { "type": "string" },
         "healthStatus": { "type": "string", "enum": ["healthy", "chronic", "needs_care"] },
+        "delayStatus": { "type": "string", "enum": ["on_time", "delayed"] },
+        "delayNote": { "type": "string" },
         "conditions": { "type": "string" },
         "habits": { "type": "string" },
         "commitments": { "type": "string" },
         "groupId": { "type": "string" },
         "notes": { "type": "string" },
+        "locationZone": { "type": "string", "enum": ["", "hotel", "haram", "mina", "jamarat", "muzdalifah", "arafat", "madinah"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "locationNote": { "type": "string" },
+        "locationSource": { "type": "string", "enum": ["manual", "gps", "group"] },
+        "locationUpdatedAtMillis": { "type": "integer" },
         "demo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -88,10 +101,52 @@
         "times": { "type": "array" },
         "notes": { "type": "string" },
         "active": { "type": "boolean" },
+        "stockItemId": { "type": "string" },
+        "unitsPerDose": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "pilgrimId", "name", "dose", "times", "notes", "active", "createdAt", "updatedAt"]
+    },
+    "MedicationInventoryItem": {
+      "title": "MedicationInventoryItem",
+      "description": "Campaign pharmacy stock item with remaining quantity and low-stock threshold.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["chronic", "painkiller", "antibiotic", "respiratory", "digestive", "vitamins", "other"] },
+        "strength": { "type": "string" },
+        "unit": { "type": "string", "enum": ["tablet", "capsule", "strip", "box", "bottle", "inhaler", "ampoule", "sachet"] },
+        "quantity": { "type": "integer" },
+        "lowThreshold": { "type": "integer" },
+        "expiryDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "demo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "strength", "unit", "quantity", "lowThreshold", "expiryDate", "notes", "demo", "createdAt", "updatedAt"]
+    },
+    "MedicationDispenseLog": {
+      "title": "MedicationDispenseLog",
+      "description": "Audit log of medication dispensed from campaign stock to a pilgrim.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "stockItemId": { "type": "string" },
+        "medicationName": { "type": "string" },
+        "pilgrimId": { "type": "string" },
+        "pilgrimName": { "type": "string" },
+        "quantityDispensed": { "type": "integer" },
+        "unit": { "type": "string" },
+        "reason": { "type": "string" },
+        "dispensedBy": { "type": "string", "enum": ["supervisor"] },
+        "day": { "type": "string" },
+        "demo": { "type": "boolean" },
+        "dispensedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "stockItemId", "medicationName", "pilgrimId", "pilgrimName", "quantityDispensed", "unit", "reason", "dispensedBy", "day", "demo", "dispensedAt"]
     },
     "DoseLog": {
       "title": "DoseLog",
@@ -202,6 +257,97 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["supervisorUid", "pilgrimId", "accessCode", "createdAt", "updatedAt"]
+    },
+    "RitualStepProgress": {
+      "title": "RitualStepProgress",
+      "description": "Supervisor tracking state and field notes for each Hajj Tamattu ritual step.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "stepKey": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "stepKey", "completed", "notes", "updatedAt"]
+    },
+    "SupervisorAlert": {
+      "title": "SupervisorAlert",
+      "description": "Real-time supervisor alert for pilgrim health status escalation, group delay, or low pharmacy stock.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "alertType": { "type": "string", "enum": ["health_change", "health_emergency", "group_delay", "low_stock"] },
+        "pilgrimId": { "type": "string" },
+        "pilgrimName": { "type": "string" },
+        "roomNo": { "type": "string" },
+        "groupId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "severity": { "type": "string", "enum": ["high", "medium"] },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "alertType", "pilgrimId", "pilgrimName", "roomNo", "groupId",
+        "groupName", "title", "message", "severity", "resolved", "createdAt", "updatedAt"
+      ]
+    },
+    "SupplyItem": {
+      "title": "SupplyItem",
+      "description": "Supervisor equipment, medical devices, logistics supplies, or pilgrim belongings extracted manually or by AI.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["medical_device", "mobility", "pilgrim_belonging", "documents", "camp_logistics", "hydration", "safety", "other"] },
+        "specs": { "type": "string" },
+        "unitLabel": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "ownerScope": { "type": "string", "enum": ["supervisor", "pilgrim"] },
+        "pilgrimId": { "type": "string" },
+        "pilgrimName": { "type": "string" },
+        "storageLocation": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "source": { "type": "string", "enum": ["manual", "ai_camera", "ai_voice"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "category", "specs", "unitLabel", "quantity", "ownerScope",
+        "pilgrimId", "pilgrimName", "storageLocation", "status", "source", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AiCaptureArchive": {
+      "title": "AiCaptureArchive",
+      "description": "Archived AI photo or voice recognition breakdown, item/unit counts, and routing log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "captureMode": { "type": "string", "enum": ["image", "audio"] },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "transcript": { "type": "string" },
+        "ownerScope": { "type": "string", "enum": ["supervisor", "pilgrim", "mixed"] },
+        "pilgrimId": { "type": "string" },
+        "pilgrimName": { "type": "string" },
+        "totalItems": { "type": "integer" },
+        "totalUnits": { "type": "integer" },
+        "itemsSummary": { "type": "string" },
+        "routedSections": { "type": "array" },
+        "archivedOnly": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "captureMode", "title", "summary", "transcript", "ownerScope",
+        "pilgrimId", "pilgrimName", "totalItems", "totalUnits", "itemsSummary",
+        "routedSections", "archivedOnly", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -219,7 +365,15 @@
     },
     "/campaigns/{supervisorUid}/medications/{medId}": {
       "schema": { "$ref": "#/entities/Medication" },
-      "description": "Medications assigned to pilgrims."
+      "description": "Pilgrims medications."
+    },
+    "/campaigns/{supervisorUid}/medInventory/{stockId}": {
+      "schema": { "$ref": "#/entities/MedicationInventoryItem" },
+      "description": "Campaign pharmacy medication inventory items."
+    },
+    "/campaigns/{supervisorUid}/dispenseLogs/{dispenseId}": {
+      "schema": { "$ref": "#/entities/MedicationDispenseLog" },
+      "description": "Medication dispensing records to pilgrims."
     },
     "/campaigns/{supervisorUid}/doseLogs/{logId}": {
       "schema": { "$ref": "#/entities/DoseLog" },
@@ -240,6 +394,22 @@
     "/campaigns/{supervisorUid}/pilgrimInboxes/{pilgrimId}": {
       "schema": { "$ref": "#/entities/PilgrimInbox" },
       "description": "Per-pilgrim synchronized companion feed."
+    },
+    "/campaigns/{supervisorUid}/ritualSteps/{stepId}": {
+      "schema": { "$ref": "#/entities/RitualStepProgress" },
+      "description": "Supervisor Hajj ritual completion and field notes."
+    },
+    "/campaigns/{supervisorUid}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SupervisorAlert" },
+      "description": "Real-time supervisor push alerts for health changes, group delays, and low medication stock."
+    },
+    "/campaigns/{supervisorUid}/supplyItems/{supplyId}": {
+      "schema": { "$ref": "#/entities/SupplyItem" },
+      "description": "Supervisor logistics supplies, medical devices, and pilgrim belongings."
+    },
+    "/campaigns/{supervisorUid}/aiCaptureArchives/{archiveId}": {
+      "schema": { "$ref": "#/entities/AiCaptureArchive" },
+      "description": "Archived AI image/audio analysis logs with sorted items and unit counts."
     },
     "/accessCodes/{code}": {
       "schema": { "$ref": "#/entities/AccessCode" },

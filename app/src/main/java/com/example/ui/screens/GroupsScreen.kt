@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -41,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.FieldVoiceMicButton
+import com.example.core.appendSpokenText
 import com.example.model.Group
 import com.example.model.QafilahTime
 import com.example.model.SupervisorWorkspace
@@ -57,7 +60,9 @@ fun GroupsScreen(
     onAddGroup: (name: String, meetingPoint: String, currentCount: Int) -> Unit,
     onUpdateGroup: (groupId: String, name: String, umrahDate: String, umrahTime: String, meetingPoint: String, notes: String) -> Unit,
     onDeleteGroup: (groupId: String) -> Unit,
-    onOpenPilgrimDetail: (String) -> Unit
+    onOpenPilgrimDetail: (String) -> Unit,
+    onExportGroupReport: (groupId: String) -> Unit = {},
+    onVoiceError: (String) -> Unit = {}
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<Group?>(null) }
@@ -121,6 +126,18 @@ fun GroupsScreen(
                             }
                         }
                         Row {
+                            IconButton(
+                                onClick = { onExportGroupReport(group.id) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("export_group_pdf_${group.id}")
+                            ) {
+                                Icon(
+                                    Icons.Default.PictureAsPdf,
+                                    contentDescription = "تصدير تقرير المجموعة PDF",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             IconButton(
                                 onClick = { editingGroup = group },
                                 modifier = Modifier.size(48.dp)
@@ -195,7 +212,7 @@ fun GroupsScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(72.dp)) }
         }
     }
 
@@ -211,6 +228,12 @@ fun GroupsScreen(
                         value = name,
                         onValueChange = { name = it },
                         label = { Text("اسم المجموعة") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> name = appendSpokenText(name, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -218,6 +241,12 @@ fun GroupsScreen(
                         value = meeting,
                         onValueChange = { meeting = it },
                         label = { Text("نقطة التجمع") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> meeting = appendSpokenText(meeting, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -277,6 +306,12 @@ fun GroupsScreen(
                         value = meetingPoint,
                         onValueChange = { meetingPoint = it },
                         label = { Text("نقطة التجمع") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> meetingPoint = appendSpokenText(meetingPoint, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -284,6 +319,12 @@ fun GroupsScreen(
                         value = notes,
                         onValueChange = { notes = it },
                         label = { Text("ملاحظات المجموعة") },
+                        trailingIcon = {
+                            FieldVoiceMicButton(
+                                onAppendText = { spoken -> notes = appendSpokenText(notes, spoken) },
+                                onError = onVoiceError
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
